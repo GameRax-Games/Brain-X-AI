@@ -22,12 +22,7 @@ A personal AI assistant built on Cloudflare Workers AI and Supabase.
 
 ## Configuration
 
-The Worker expects these bindings:
-
-| Binding | Type | Purpose |
-| --- | --- | --- |
-| `AI` | Workers AI | Runs the assistant and video models |
-The Supabase project URL and publishable key are configured in the browser app. The Worker validates the access token against Supabase Auth. Only the Workers AI binding is required on the Worker.
+The Worker requires one binding: `AI` (Workers AI). The browser app uses the Supabase project URL and publishable key; the Worker verifies the signed-in user's access token against Supabase Auth.
 
 Never add Supabase service-role keys, database passwords, or provider secrets to browser code or Git.
 
@@ -54,6 +49,6 @@ At this stage, generated video is returned to the browser for viewing/download; 
 ## Known limitations
 
 - Live web search is not wired into the first release.
-- Voice capture depends on browser support; spoken AI replies are not yet included.
-- Video generation requires the account to have access to the model and can fail when the model is unavailable.
+- Voice input and spoken AI replies depend on browser support and available speech voices.
+- Video generation is wired to Runway Gen-4.5, but has not been run on this account yet; it requires account/model access and may fail if unavailable.
 - Generated videos are currently downloaded by the browser rather than kept permanently in cloud storage.
