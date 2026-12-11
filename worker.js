@@ -70,7 +70,9 @@ export default {async fetch(req,env){
   try{
    const out=await env.AI.run(VIDEO,{prompt,duration:5,ratio:"1280:720"});
    if(out instanceof Response)return new Response(out.body,{headers:{"content-type":out.headers.get("content-type")||"video/mp4","cache-control":"no-store"}});
+   if(typeof ReadableStream!=="undefined"&&out instanceof ReadableStream)return new Response(out,{headers:{"content-type":"video/mp4","content-disposition":"attachment; filename=brainx-video.mp4"}});
    if(out instanceof ArrayBuffer||ArrayBuffer.isView(out))return new Response(out,{headers:{"content-type":"video/mp4","content-disposition":"attachment; filename=brainx-video.mp4"}});
+   if(typeof ReadableStream!=="undefined"&&out?.video instanceof ReadableStream)return new Response(out.video,{headers:{"content-type":"video/mp4","content-disposition":"attachment; filename=brainx-video.mp4"}});
    if(out?.url||out?.video_url)return json({url:out.url||out.video_url});
    if(typeof out?.video==="string"&&out.video.length>1000){const b=Uint8Array.from(atob(out.video),c=>c.charCodeAt(0));return new Response(b,{headers:{"content-type":"video/mp4","content-disposition":"attachment; filename=brainx-video.mp4"}});}
    return json({error:"Video model returned an unsupported result. Verify model access in Cloudflare."},502);
