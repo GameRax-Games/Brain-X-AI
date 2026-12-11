@@ -9,12 +9,13 @@ A personal AI assistant built on Cloudflare Workers AI and Supabase.
 - English, Urdu, and Roman Urdu conversation instructions.
 - Supabase email/password authentication.
 - User-isolated conversation and message history using Row Level Security (RLS).
-- Voice input through the browser's Web Speech API where supported.
+- Voice input and spoken assistant replies through browser speech APIs where supported.
 - Video Studio integration for Cloudflare Workers AI's Runway Gen-4.5 model. Video generation asks for confirmation before using a paid model.
 
 ## Architecture
 
-- `worker.js`: Cloudflare Worker, API routes, assistant orchestration, calculator and browser UI.
+- `worker.js`: Cloudflare Worker, API routes, assistant orchestration, and safe calculator tool.
+- `index.html`: responsive browser interface, sign-in, chat history, voice input/output, and Video Studio.
 - Supabase Auth: user accounts and sessions.
 - Supabase Postgres: `conversations`, `messages`, and `video_jobs`.
 - Cloudflare Workers AI: text generation and optional video model access.
