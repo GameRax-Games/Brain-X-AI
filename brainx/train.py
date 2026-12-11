@@ -1,0 +1,123 @@
+"""Train the Brain-X language model from random initialization on local text files."""
+from __future__ import annotations
+
+import argparse
+import random
+import time
+from pathlib import Path
+
+import torch
+from torch.nn.utils import clip_grad_norm_
+
+from .model import BrainXConfig, BrainXLanguageModel
+from .tokenizer import ByteTokenizer, EOS_ID
+
+
+def load_corpus(data_dir: Path) -> torch.Tensor:
+    paths = sorted(data_dir.rglob("*.txt"))
+    if not paths:
+        raise SystemExit(f"No .txt training files found in {data_dir}")
+    chunks = [p.read_text(encoding="utf-8", errors="replace").strip() for p in paths]
+    chunks = [item for item in chunks if item]
+    if not chunks:
+        raise SystemExit("Training files were empty.")
+    tokenizer = ByteTokenizer()
+    encoded = []
+    for text in chunks:
+        encoded.extend(tokenizer.encode(text, add_bos=True))
+        encoded.append(EOS_ID)
+    if len(encoded) < 4096:
+        raise SystemExit(
+            f"Only {len(encoded):,} byte-tokens found. Add a larger, legally usable "
+            "corpus (4,096 is only a smoke-test minimum; millions are recommended)."
+        )
+    return torch.tensor(encoded, dtype=torch.long)
+
+
+def get_batch(data: torch.Tensor, batch_size: int, block_size: int, device: torch.device):
+    if len(data) <= block_size + 1:
+        raise ValueError("Corpus must be longer than block_size + 1")
+    starts = torch.randint(0, len(data) - block_size - 1, (batch_size,))
+    x = torch.stack([data[s:s + block_size] for s in starts])
+    y = torch.stack([data[s + 1:s + block_size + 1] for s in starts])
+    return x.to(device), y.to(device)
+
+
+@torch.no_grad()
+def estimate_loss(model, train_data, val_data, batch_size, block_size, device, batches=12):
+    model.eval()
+    result = {}
+    for name, data in (("train", train_data), ("val", val_data)):
+        losses = []
+        for _ in range(batches):
+            x, y = get_batch(data, batch_size, block_size, device)
+            _, loss = model(x, y)
+            losses.append(float(loss))
+        result[name] = sum(losses) / len(losses)
+    model.train()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=Path("data/text"))
+    parser.add_argument("--out", type=Path, default=Path("checkpoints/brainx-small.pt"))
+    parser.add_argument("--steps", type=int, default=10000)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--block-size", type=int, default=256)
+    parser.add_argument("--d-model", type=int, default=256)
+    parser.add_argument("--layers", type=int, default=6)
+    parser.add_argument("--heads", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--eval-every", type=int, default=250)
+    parser.add_argument("--seed", type=int, default=20261211)
+    args = parser.parse_args()
+
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(f"Training from RANDOM initialization on {device}. No pretrained weights are loaded.")
+    if device.type == "cpu":
+        print("CPU mode is for smoke tests only. Use a CUDA GPU for meaningful training.")
+
+    all_tokens = load_corpus(args.data_dir)
+    split = int(len(all_tokens) * 0.95)
+    train_data, val_data = all_tokens[:split], all_tokens[split:]
+    config = BrainXConfig(block_size=args.block_size, d_model=args.d_model,
+                          n_heads=args.heads, n_layers=args.layers)
+    model = BrainXLanguageModel(config).to(device)
+    param_count = sum(p.numel() for p in model.parameters())
+    print(f"Parameters: {param_count:,} | corpus tokens: {len(all_tokens):,}")
+
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.1)
+    scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    started = time.time()
+    model.train()
+    for step in range(1, args.steps + 1):
+        x, y = get_batch(train_data, args.batch_size, args.block_size, device)
+        optimizer.zero_grad(set_to_none=True)
+        with torch.autocast(device_type=device.type, dtype=torch.float16,
+                            enabled=(device.type == "cuda")):
+            _, loss = model(x, y)
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
+        clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(optimizer)
+        scaler.update()
+        if step == 1 or step % args.eval_every == 0 or step == args.steps:
+            metrics = estimate_loss(model, train_data, val_data, args.batch_size,
+                                    args.block_size, device)
+            print(f"step {step:>7}/{args.steps} | train {metrics['train']:.4f} "
+                  f"| val {metrics['val']:.4f} | elapsed {time.time()-started:.1f}s")
+            torch.save({"model": model.state_dict(), "config": config.to_dict(),
+                        "step": step, "train_loss": metrics["train"],
+                        "val_loss": metrics["val"], "seed": args.seed,
+                        "source": "random_initialization"}, args.out)
+    print(f"Saved trained-from-scratch checkpoint: {args.out}")
+
+
+if __name__ == "__main__":
+    main()
