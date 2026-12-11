@@ -27,6 +27,14 @@ Add licensed UTF-8 text files under data/text/, then run:
     python -m brainx.train --data-dir data/text --steps 10000 --batch-size 16
     python -m brainx.chat --checkpoint checkpoints/brainx-small.pt
 
+## Instruction fine-tuning
+
+After training the base model, prepare licensed prompt/answer pairs in data/instructions/train.jsonl and run:
+
+    python -m brainx.sft --base-checkpoint checkpoints/brainx-small.pt --data data/instructions/train.jsonl
+
+The fine-tuned checkpoint is saved to checkpoints/brainx-instruct.pt.
+
 For meaningful results, use a GPU and a large, varied corpus. The default model
 is a research-scale starter, not a ChatGPT replacement. A tiny corpus can make
 the model memorize text without learning general language ability.
