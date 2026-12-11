@@ -83,7 +83,9 @@ def main():
         print("CPU mode is for smoke tests only. Use a CUDA GPU for meaningful training.")
 
     all_tokens = load_corpus(args.data_dir)
-    split = int(len(all_tokens) * 0.95)
+    split = int(len(all_tokens) * 0.90)
+    if split <= args.block_size + 1 or len(all_tokens) - split <= args.block_size + 1:
+        raise SystemExit("Corpus too small for this block size; add more text or reduce --block-size.")
     train_data, val_data = all_tokens[:split], all_tokens[split:]
     config = BrainXConfig(block_size=args.block_size, d_model=args.d_model,
                           n_heads=args.heads, n_layers=args.layers)
