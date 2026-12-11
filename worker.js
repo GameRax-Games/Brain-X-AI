@@ -26,7 +26,7 @@ function json(data, status = 200) {
 }
 
 async function authenticate(request) {
-  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   const apiKey = request.headers.get("apikey");
   if (!token || !apiKey) return null;
   const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
@@ -40,8 +40,8 @@ async function authenticate(request) {
 function calculate(expression) {
   const source = String(expression || "").replace(/[×]/g, "*").replace(/[÷]/g, "/").replace(/[−]/g, "-").replace(/π/g, "pi");
   if (!source || source.length > 160) throw new Error("Expression is empty or too long.");
-  const tokens = source.match(/(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?|[a-zA-Z_][a-zA-Z_0-9]*|[+*/^%(),-]/g);
-  if (!tokens || tokens.join("") !== source.replace(/\\s+/g, "")) throw new Error("Only arithmetic expressions and supported math functions are allowed.");
+  const tokens = source.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|[a-zA-Z_][a-zA-Z_0-9]*|[+*/^%(),-]/g);
+  if (!tokens || tokens.join("") !== source.replace(/\s+/g, "")) throw new Error("Only arithmetic expressions and supported math functions are allowed.");
   let i = 0;
   const peek = () => tokens[i];
   const take = () => tokens[i++];
@@ -71,7 +71,7 @@ function calculate(expression) {
     const t=take();
     if(t==="("){const v=expr();if(take()!==")")throw new Error("Missing closing bracket.");return v;}
     if(t===undefined)throw new Error("Incomplete expression.");
-    if(/^\\d|^\\./.test(t))return Number(t);
+    if(/^\d|^\./.test(t))return Number(t);
     if(t==="pi")return Math.PI;
     if(t==="e")return Math.E;
     if(fn[t]&&peek()==="("){take();const v=expr();if(take()!==")")throw new Error("Missing function bracket.");return fn[t](v);}
