@@ -26,14 +26,13 @@ The Worker expects these bindings:
 | Binding | Type | Purpose |
 | --- | --- | --- |
 | `AI` | Workers AI | Runs the assistant and video models |
-| `SUPABASE_URL` | Plain text | Supabase project URL |
-| `SUPABASE_PUBLISHABLE_KEY` | Plain text | Supabase publishable key (safe for public clients) |
+The Supabase project URL and publishable key are configured in the browser app. The Worker validates the access token against Supabase Auth. Only the Workers AI binding is required on the Worker.
 
 Never add Supabase service-role keys, database passwords, or provider secrets to browser code or Git.
 
 ## Deploy
 
-The current project is uploaded as a module Worker using the Cloudflare API. Configure the bindings above and enable a Workers.dev subdomain before publishing.
+The project is deployed as a module Worker. Configure the Workers AI binding and the Workers.dev subdomain.
 
 The Worker API routes are:
 
