@@ -15,6 +15,7 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 - brainx/model.py — original decoder-only Transformer architecture.
 - brainx/train.py — next-token language-model training from random weights.
 - brainx/chat.py — local inference from a trained Brain-X checkpoint.
+- brainx/sft.py — instruction fine-tuning on local Brain-X base weights.
 - brainx/video_model.py — experimental text-conditioned 3D diffusion architecture.
 - brainx/train_video.py — video diffusion training from random weights.
 - brainx/generate_video.py — local low-resolution video generation from a trained checkpoint.
