@@ -5,3 +5,10 @@
 node_modules/
 .wrangler/
 .DS_Store
+
+# Model checkpoints and private/local training data
+checkpoints/
+data/text/*.txt
+data/video/clips/
+data/video/*.mp4
+data/video/manifest.jsonl
