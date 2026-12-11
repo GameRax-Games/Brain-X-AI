@@ -310,6 +310,11 @@ async function chatWithTools(env, inputMessages) {
     const calls = (choice && choice.tool_calls) || result.tool_calls || [];
     if (!calls.length) {
       const answer = (choice && choice.content) || result.response || result.output_text || "";
+      if (!answer) {
+        const finishReason = result && result.choices && result.choices[0] && result.choices[0].finish_reason;
+        if (finishReason === "length") return "I started an answer but ran out of response space. Please ask me to continue or shorten the question.";
+        return "I couldn't produce a complete answer this time. Please try again.";
+      }
       return typeof answer === "string" ? answer : JSON.stringify(answer);
     }
     messages.push({ role: "assistant", content: (choice && choice.content) || "", tool_calls: calls });
