@@ -49,11 +49,11 @@
     <div class="panel-page"><div class="panel-card">
       <div class="eyebrow"><span class="pulse"></span> BRAIN-X CREATIVE STUDIO</div>
       <h1 style="margin-top:18px">Turn a prompt into a video.</h1>
-      <p class="muted">Describe the scene, mood, movement, and camera style. Brain-X uses a video generation model through Cloudflare AI.</p>
+      <p class="muted">Describe the scene, mood, movement, and camera style. Brain-X's own video diffusion model is under development and will be enabled after training.</p>
       <label class="field-label" for="videoPrompt">Describe your video</label>
       <textarea class="field" id="videoPrompt" rows="5" placeholder="A cinematic shot of a tiny sailboat crossing a calm blue lake at sunrise, soft golden light, slow camera movement..."></textarea>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:12px"><span class="muted">5 seconds · 16:9 landscape · 720p target</span><button class="generate" id="generateVideo">Generate video ↗</button></div>
-      <div class="price-note">Generation uses a third-party model billed through Cloudflare. Published reference rate: about $0.12 per second (approximately $0.60 for a 5-second clip). Confirm before each generation. Actual billing and availability depend on your Cloudflare account.</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:12px"><span class="muted">5 seconds · 16:9 landscape · 720p target</span><button class="generate" id="generateVideo" disabled>Own video model training required</button></div>
+      <div class="price-note">No external video-generation API is connected. Video generation will be enabled only after Brain-X Video Diffusion is trained from random initialization and installed.</div>
       <div id="videoStatus" class="typing hidden"></div><div id="videoResult" class="video-result hidden"></div>
     </div></div>
   </section>
@@ -215,7 +215,7 @@
   document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>sendMessage(b.getAttribute("data-prompt")));
   client.auth.getSession().then(({data})=>{session=data.session;user=data.session?.user||null;updateUser();if(session)loadHistory();});
   client.auth.onAuthStateChange((_event,newSession)=>{session=newSession;user=newSession?.user||null;updateUser();if(session)loadHistory();});
-  fetch("/api/health").then(r=>r.json()).then(d=>{el("aiStatus").textContent=d.ai?"● AI online":"● AI setup needed";}).catch(()=>{el("aiStatus").textContent="● Checking AI";});
+  fetch("/api/health").then(r=>r.json()).then(d=>{el("aiStatus").textContent=d.textModel?.ready?"● Brain-X model online":"● Own model training needed";}).catch(()=>{el("aiStatus").textContent="● Checking Brain-X";});
 })();
 </script>
 </body></html>
