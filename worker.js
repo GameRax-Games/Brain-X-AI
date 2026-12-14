@@ -363,7 +363,7 @@ async function handlePlan(request) {
     return json({ error: "Provide 2–5 non-empty task steps, each up to 1,000 characters." }, 400);
   }
   try {
-    const planText = "plan:\\n" + body.steps.map((step, index) => (index + 1) + ". " + step.trim()).join("\\n");
+    const planText = "plan:\n" + body.steps.map((step, index) => (index + 1) + ". " + step.trim()).join("\n");
     const result = await runAgentTask(planText, user);
     return json({ ok: true, reply: result.reply, tool: result.tool, modelReady: false });
   } catch (error) {
