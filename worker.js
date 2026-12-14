@@ -16,7 +16,8 @@ const TOOL_CATALOG = [
   { name: "memory_save", description: "Saves a short memory only when the signed-in user explicitly asks." },
   { name: "memory_list", description: "Lists only the signed-in user’s saved memories." },
   { name: "memory_delete", description: "Deletes one of the signed-in user’s saved memories by label." },
-  { name: "task_plan", description: "Runs up to five explicit, read-only tool steps in order." }
+  { name: "task_plan", description: "Runs up to five explicit, read-only tool steps in order." },
+  { name: "file_analyze", description: "Inspects small text, JSON, CSV, and source-code files without executing or storing their contents." }
 ];
 
 async function verifyUser(request) {
@@ -230,6 +231,108 @@ async function searchWikipedia(task) {
   return page.title + "\n\n" + String(page.extract).slice(0, 1800) + "\n\nSource: " + url + "\nArticle history and contributors: " + historyUrl + "\nText license: CC BY-SA 4.0 (see the article history and license terms).\nNote: This is a short source extract, not independent verification.";
 }
 
+function parseCsvRows(input) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+
+  for (let index = 0; index < input.length; index++) {
+    const character = input[index];
+    if (quoted) {
+      if (character === '"' && input[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+      continue;
+    }
+
+    if (character === '"' && field.length === 0) {
+      quoted = true;
+    } else if (character === ",") {
+      row.push(field);
+      field = "";
+    } else if (character === "\n" || character === "\r") {
+      if (character === "\r" && input[index + 1] === "\n") index++;
+      row.push(field);
+      field = "";
+      if (row.some(value => value.trim() !== "")) rows.push(row);
+      row = [];
+    } else {
+      field += character;
+    }
+  }
+
+  if (quoted) throw new Error("The CSV file contains an unclosed quoted field.");
+  row.push(field);
+  if (row.some(value => value.trim() !== "")) rows.push(row);
+  if (rows.length > 5000) throw new Error("This CSV has more than 5,000 rows; use a smaller file for this first analyzer.");
+  return rows;
+}
+
+function analyzeFileContent(filename, content) {
+  const safeName = String(filename || "uploaded-file").split(/[\\/]/).pop().slice(0, 120);
+  const extension = safeName.includes(".") ? safeName.split(".").pop().toLowerCase() : "";
+  const supported = new Set(["txt", "md", "csv", "json", "py", "js", "ts", "html", "css"]);
+  if (!supported.has(extension)) {
+    throw new Error("Supported files: TXT, Markdown, CSV, JSON, Python, JavaScript, TypeScript, HTML, and CSS.");
+  }
+  if (typeof content !== "string" || !content.length) throw new Error("The selected file is empty or could not be read.");
+  if (new TextEncoder().encode(content).byteLength > 100000) {
+    throw new Error("Files are limited to 100 KB for this initial analyzer.");
+  }
+
+  const lines = content.split(/\r\n|\n|\r/);
+  const words = content.match(/\b[\p{L}\p{N}’'-]+\b/gu) || [];
+  const summary = [
+    "File analysis: " + safeName,
+    "",
+    "- File type: " + extension.toUpperCase(),
+    "- Size: " + new TextEncoder().encode(content).byteLength.toLocaleString("en") + " bytes",
+    "- Lines: " + lines.length,
+    "- Words: " + words.length,
+    "- Characters: " + content.length,
+    "- Non-empty lines: " + lines.filter(line => line.trim()).length
+  ];
+
+  if (extension === "json") {
+    let parsed;
+    try { parsed = JSON.parse(content); }
+    catch (error) { throw new Error("This JSON file is not valid: " + String(error.message).slice(0, 160)); }
+    if (Array.isArray(parsed)) {
+      summary.push("- JSON root: array (" + parsed.length + " item(s))");
+    } else if (parsed && typeof parsed === "object") {
+      summary.push("- JSON root: object");
+      summary.push("- Top-level keys: " + Object.keys(parsed).slice(0, 30).join(", "));
+    } else {
+      summary.push("- JSON root: " + (parsed === null ? "null" : typeof parsed));
+    }
+  } else if (extension === "csv") {
+    const rows = parseCsvRows(content);
+    const header = rows[0] || [];
+    const widths = rows.slice(1).map(row => row.length);
+    const inconsistent = widths.filter(width => width !== header.length).length;
+    summary.push("- CSV columns: " + header.length);
+    summary.push("- Data rows (excluding header): " + Math.max(0, rows.length - 1));
+    summary.push("- Header: " + header.slice(0, 30).join(" | "));
+    summary.push("- Rows with a different column count: " + inconsistent);
+  } else if (extension === "md") {
+    summary.push("- Markdown headings: " + lines.filter(line => /^\s{0,3}#{1,6}\s/.test(line)).length);
+    summary.push("- Fenced code blocks: " + Math.floor(lines.filter(line => /^\s*```/.test(line)).length / 2));
+  } else if (["py", "js", "ts", "html", "css"].includes(extension)) {
+    summary.push("- Source file: yes");
+    summary.push("- Max line length: " + Math.max(0, ...lines.map(line => line.length)));
+    summary.push("- Execution: not performed (the analyzer never runs uploaded code).");
+  }
+
+  summary.push("", "Privacy: file contents were analyzed in memory for this request only; they were not saved in Brain-X chat history or the memory table.");
+  return summary.join("\n");
+}
+
 function helpReply() {
   return [
     "Hi! I'm Brain-X Agent Alpha.",
@@ -319,6 +422,20 @@ async function runAgentTask(task, user) {
   }
 
   return runSingleToolTask(text, user);
+}
+
+async function handleFileAnalyze(request) {
+  const user = await verifyUser(request);
+  if (!user) return json({ error: "Authentication required. Sign in to Brain-X first." }, 401);
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ error: "Request body must be valid JSON." }, 400); }
+  try {
+    const reply = analyzeFileContent(body.filename, body.content);
+    return json({ ok: true, reply, tool: "file_analyze", stored: false });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "File analysis failed." }, 400);
+  }
 }
 
 async function handleMemories(request) {
@@ -425,6 +542,7 @@ export default {
     if (url.pathname === "/api/agent/tools" && request.method === "GET") {
       return json({ ok:true, tools:TOOL_CATALOG, baseModelReady:false });
     }
+    if (url.pathname === "/api/agent/files/analyze" && request.method === "POST") return handleFileAnalyze(request);
     if (url.pathname === "/api/agent/memories") return handleMemories(request);
     if (url.pathname === "/api/agent/plan" && request.method === "POST") return handlePlan(request);
     if (url.pathname === "/api/agent/run" && request.method === "POST") return handleAgentRun(request);
