@@ -44,7 +44,7 @@ def main():
     status, catalog = request("/api/agent/tools")
     assert status == 200, f"Tool catalog returned HTTP {status}: {catalog}"
     names = {item.get("name") for item in catalog.get("tools", [])}
-    expected = {"calculator", "unit_convert", "clock", "wikipedia_search", "text_analyze"}
+    expected = {"calculator", "unit_convert", "clock", "wikipedia_search", "text_analyze", "memory_save", "memory_list", "memory_delete", "task_plan"}
     assert expected.issubset(names), f"Missing tools: {expected - names}"
     print("PASS: all five expected tools are listed.")
 
@@ -55,6 +55,14 @@ def main():
     status, response = request("/api/chat", "POST", {"messages": [{"role": "user", "content": "hi"}]})
     assert status == 401, f"Unauthenticated chat should return 401, got {status}: {response}"
     print("PASS: chat endpoint requires Supabase authentication.")
+
+    status, response = request("/api/agent/memories")
+    assert status == 401, f"Unauthenticated memory list should return 401, got {status}: {response}"
+    print("PASS: private memory endpoint requires Supabase authentication.")
+
+    status, response = request("/api/agent/plan", "POST", {"steps": ["Calculate 2 + 2", "Convert 1 km to m"]})
+    assert status == 401, f"Unauthenticated plan should return 401, got {status}: {response}"
+    print("PASS: multi-step plan endpoint requires Supabase authentication.")
 
 
 if __name__ == "__main__":
