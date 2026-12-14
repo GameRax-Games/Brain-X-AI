@@ -21,12 +21,15 @@ class BrainXConfig:
     n_heads: int = 6
     n_layers: int = 6
     dropout: float = 0.05
+    eos_token_id: int = EOS_ID
 
     def validate(self) -> None:
         if self.d_model % self.n_heads:
             raise ValueError("d_model must be divisible by n_heads")
-        if min(self.block_size, self.d_model, self.n_heads, self.n_layers) <= 0:
+        if min(self.vocab_size, self.block_size, self.d_model, self.n_heads, self.n_layers) <= 0:
             raise ValueError("model dimensions must be positive")
+        if not 0 <= self.eos_token_id < self.vocab_size:
+            raise ValueError("eos_token_id must be inside the vocabulary")
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -154,6 +157,6 @@ class BrainXLanguageModel(nn.Module):
             probs = F.softmax(next_logits.float(), dim=-1)
             next_id = torch.multinomial(probs, num_samples=1)
             input_ids = torch.cat((input_ids, next_id), dim=1)
-            if int(next_id.item()) == EOS_ID:
+            if int(next_id.item()) == self.config.eos_token_id:
                 break
         return input_ids
