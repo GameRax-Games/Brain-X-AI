@@ -26,11 +26,11 @@ By default, the trainer:
 2. Learns a byte-level BPE vocabulary from those files, starting with a byte alphabet and no pretrained merges.
 3. Saves the tokenizer beside the checkpoint as brainx-small.tokenizer.json.
 4. Tokenizes the text and trains the Transformer from randomly initialized weights.
-5. Saves the model checkpoint and tokenizer metadata.
+5. Saves the model checkpoint, optimizer/scaler state, training step, RNG state, and tokenizer metadata so training can be resumed.
 
-Keep the .pt checkpoint and its .tokenizer.json sidecar together. To reuse an already trained tokenizer (for example, when continuing training on a larger corpus), use:
+Keep the .pt checkpoint and its .tokenizer.json sidecar together. Each `--steps` value is an additional number of optimizer steps. To continue a saved run without resetting model weights, optimizer state, or the BPE vocabulary, use:
 
-    python -m brainx.train --data-dir data/text --reuse-tokenizer --steps 10000
+    python -m brainx.train --data-dir data/text --out checkpoints/brainx-small.pt --resume-from checkpoints/brainx-small.pt --reuse-tokenizer --steps 10000
 
 For a small smoke test, the byte tokenizer can be explicitly selected:
 
