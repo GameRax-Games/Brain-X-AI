@@ -34,7 +34,7 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 - CPU/GPU smoke tests: included in GitHub Actions; check the latest workflow result before treating a change as verified.
 - Language-model checkpoint: not trained yet.
 - Video-model checkpoint: not trained yet.
-- Agent Alpha tool runtime: deployed on Cloudflare; supports calculator, unit conversion, clock, text analysis, English Wikipedia lookup, opt-in private memory, and explicit 2–5 step read-only plans.
+- Agent Alpha tool runtime: deployed on Cloudflare; supports calculator, unit conversion, clock, text analysis, English Wikipedia lookup, opt-in private memory, explicit 2–5 step read-only plans, and safe text/source-file inspection.
 - Open-ended AI chat: not available until Brain-X's own language model is trained and installed.
 - Video generation: disabled until Brain-X-owned video checkpoints and inference runtime are installed.
 
