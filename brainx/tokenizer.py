@@ -1,9 +1,11 @@
-"""A self-contained UTF-8 byte tokenizer.
+"""A self-contained UTF-8 byte tokenizer retained for compatibility and smoke tests.
 
-No downloaded vocabulary, merges, embeddings, or pretrained assets are used.
-Every UTF-8 byte maps directly to one token, plus three special IDs.
+The production training path uses BrainXBpeTokenizer, trained from the local
+licensed corpus. This byte tokenizer remains useful as a guaranteed fallback.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 PAD_ID = 256
 BOS_ID = 257
@@ -44,3 +46,18 @@ class ByteTokenizer:
             ids += [PAD_ID] * (max_length - len(ids))
             result.append(ids)
         return result
+
+
+def load_tokenizer_for_checkpoint(checkpoint_path: Path, metadata: dict):
+    """Load the exact tokenizer recorded in a Brain-X checkpoint.
+
+    Older checkpoints without tokenizer metadata continue to use ByteTokenizer.
+    """
+    if metadata.get("tokenizer_type") != "bpe":
+        return ByteTokenizer()
+
+    from .bpe_tokenizer import BrainXBpeTokenizer
+
+    filename = metadata.get("tokenizer_file") or f"{Path(checkpoint_path).stem}.tokenizer.json"
+    tokenizer_path = Path(checkpoint_path).parent / Path(filename).name
+    return BrainXBpeTokenizer.from_file(tokenizer_path)
