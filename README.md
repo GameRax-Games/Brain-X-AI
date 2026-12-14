@@ -37,6 +37,8 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 
 A previous Colab smoke test confirmed that the earlier byte-token training pipeline could execute on a Tesla T4. That smoke test used synthetic sample text and is not a capable trained model. The new BPE pipeline still needs to be run on the selected real corpus.
 
+See [BRAINX_ROADMAP.md](BRAINX_ROADMAP.md) for the staged multimodal development plan.
+
 ## Training
 
 Install dependencies:
