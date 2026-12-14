@@ -30,10 +30,11 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 
 - Original language-model architecture and training source: committed.
 - Corpus-trained byte-level BPE tokenizer: implemented; requires a real licensed corpus to create a useful vocabulary.
+- Resumable training: checkpoints now preserve optimizer/scaler progress, training step, RNG state, and tokenizer pairing.
 - CPU/GPU smoke tests: included in GitHub Actions; check the latest workflow result before treating a change as verified.
 - Language-model checkpoint: not trained yet.
 - Video-model checkpoint: not trained yet.
-- Agent Alpha tool runtime: implemented in worker.js; supports calculator, unit conversion, clock, text analysis, and English Wikipedia lookup.
+- Agent Alpha tool runtime: deployed on Cloudflare; supports calculator, unit conversion, clock, text analysis, English Wikipedia lookup, opt-in private memory, and explicit 2–5 step read-only plans.
 - Open-ended AI chat: not available until Brain-X's own language model is trained and installed.
 - Video generation: disabled until Brain-X-owned video checkpoints and inference runtime are installed.
 
