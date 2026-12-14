@@ -2,7 +2,7 @@
 
 # Brain-X AI
 
-Brain-X is being developed as an original, self-trained AI system. The live website is a UI and account shell; chat and video endpoints remain disabled until Brain-X's own models have trained checkpoints installed.
+Brain-X is being developed as an original, self-trained AI system. The live website includes **Brain-X Agent Alpha**, a small authenticated tool runtime. It can calculate, convert common units, report time, analyze text, and retrieve short English Wikipedia extracts. Its own language model and video model are still untrained.
 
 ## Model independence
 
@@ -22,7 +22,7 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 - brainx/sft.py — instruction fine-tuning on Brain-X base weights and its matching tokenizer.
 - brainx/video_model.py — experimental text-conditioned 3D diffusion architecture.
 - brainx/train_video.py — video diffusion training from local prompt/video pairs.
-- worker.js — website/API gateway; no hosted model calls.
+- worker.js — authenticated Agent Alpha tool runtime and website/API gateway; no hosted LLM calls.
 - index.html — responsive chat and Video Studio interface.
 - notebooks/brainx_train_colab.ipynb — Google Colab T4 training pilot.
 
@@ -33,7 +33,9 @@ Brain-X is being developed as an original, self-trained AI system. The live webs
 - CPU/GPU smoke tests: included in GitHub Actions; check the latest workflow result before treating a change as verified.
 - Language-model checkpoint: not trained yet.
 - Video-model checkpoint: not trained yet.
-- Live chat and video generation: disabled until Brain-X-owned checkpoints and inference runtimes are installed.
+- Agent Alpha tool runtime: implemented in worker.js; supports calculator, unit conversion, clock, text analysis, and English Wikipedia lookup.
+- Open-ended AI chat: not available until Brain-X's own language model is trained and installed.
+- Video generation: disabled until Brain-X-owned video checkpoints and inference runtime are installed.
 
 A previous Colab smoke test confirmed that the earlier byte-token training pipeline could execute on a Tesla T4. That smoke test used synthetic sample text and is not a capable trained model. The new BPE pipeline still needs to be run on the selected real corpus.
 
@@ -79,3 +81,17 @@ Brain-X's architecture and training code are original to this repository, and la
 - Supabase Auth and Postgres store user accounts and private conversation/video-job metadata.
 - Cloudflare Workers serves the website and API shell.
 - Cloudflare is not used as an external AI model provider in this version.
+
+
+## Brain-X Agent Alpha
+
+The first agent runtime is deliberately transparent and does not pretend an untrained model can answer open-ended questions. The authenticated API verifies the caller's Supabase access token and exposes a bounded set of read-only tools.
+
+- `GET /api/health` — runtime and model readiness.
+- `GET /api/agent/tools` — available tool catalog.
+- `POST /api/agent/run` — run a supported task (requires a valid Supabase bearer token and project API key).
+- `POST /api/chat` — chat UI adapter; routes supported requests to the same tools.
+
+The current tools are arithmetic, common unit conversion, current time/date, text statistics, and English Wikipedia lookup. Wikipedia output includes its article URL and is labelled as a source extract, not independent verification. No hosted LLM or third-party inference API is called.
+
+See [BRAINX_AGENT_ALPHA.md](BRAINX_AGENT_ALPHA.md) for API examples and current limitations.
