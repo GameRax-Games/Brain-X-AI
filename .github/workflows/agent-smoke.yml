@@ -1,0 +1,23 @@
+name: Brain-X Agent Alpha smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker.js"
+      - "tests/worker_smoke_test.py"
+      - ".github/workflows/agent-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check live Agent Alpha endpoints
+        run: python3 tests/worker_smoke_test.py
