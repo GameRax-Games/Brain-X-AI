@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "brainx/**"
+      - "scripts/**"
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/model-tests.yml"
@@ -27,4 +28,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pytest
       - name: Run model smoke tests
-        run: python -m pytest -q
+        run: |
+          python -m pytest -q
+          python -m py_compile scripts/prepare_wikitext103.py
+          python scripts/prepare_wikitext103.py --help
