@@ -1,3 +1,5 @@
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GameRax-Games/Brain-X-AI/blob/main/notebooks/brainx_train_colab.ipynb)
+
 # Brain-X AI
 
 Brain-X is being developed as an original, self-trained AI system. The live website is a UI and account shell; its chat and video endpoints intentionally remain disabled until Brain-X's own models have trained checkpoints installed.
