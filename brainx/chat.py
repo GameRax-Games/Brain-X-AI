@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 
 from .model import BrainXConfig, BrainXLanguageModel
-from .tokenizer import ByteTokenizer, BOS_ID
+from .tokenizer import load_tokenizer_for_checkpoint
 
 
 def load_model(checkpoint: Path, device: torch.device):
@@ -25,7 +25,7 @@ def main():
     args = parser.parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, metadata = load_model(args.checkpoint, device)
-    tokenizer = ByteTokenizer()
+    tokenizer = load_tokenizer_for_checkpoint(args.checkpoint, metadata)
     print(f"Brain-X local model | training step {metadata['step']} | type /exit to quit")
     history = ""
     while True:
@@ -45,7 +45,7 @@ def main():
         response = tokenizer.decode(generated[0, len(ids):].tolist()).strip()
         print(f"Brain-X: {response or '[The model has not learned to answer yet.]'}")
         history += response
-        history = history[-model.config.block_size:]
+        history = history[-model.config.block_size * 6:]
 
 
 if __name__ == "__main__":
