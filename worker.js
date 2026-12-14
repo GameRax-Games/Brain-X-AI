@@ -162,7 +162,8 @@ async function searchWikipedia(task) {
   const page = pages.find(item => item.extract && item.title);
   if (!page) return "I could not find a useful English Wikipedia article for \"" + query + "\". Try a more specific topic.";
   const url = page.fullurl || "https://en.wikipedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"));
-  return page.title + "\n\n" + String(page.extract).slice(0, 1800) + "\n\nSource: " + url + "\nNote: This is a short extract from Wikipedia, not an independent verification.";
+  const historyUrl = url + (url.includes("?") ? "&" : "?") + "action=history";
+  return page.title + "\n\n" + String(page.extract).slice(0, 1800) + "\n\nSource: " + url + "\nArticle history and contributors: " + historyUrl + "\nText license: CC BY-SA 4.0 (see the article history and license terms).\nNote: This is a short source extract, not independent verification.";
 }
 
 function helpReply() {
