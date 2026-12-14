@@ -39,6 +39,7 @@ def main():
     assert health.get("agentToolsReady") is True
     assert health.get("textModelReady") is False, "Do not report an untrained model as ready."
     assert health.get("thirdPartyModelApis") is False
+    assert {"memory_save", "memory_list", "memory_delete", "task_plan"}.issubset(set(health.get("tools", [])))
     print("PASS: health reports Agent Alpha tools online and base model not trained.")
 
     status, catalog = request("/api/agent/tools")
