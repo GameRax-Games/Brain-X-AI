@@ -12,7 +12,11 @@ const TOOL_CATALOG = [
   { name: "unit_convert", description: "Converts common length, mass, and temperature units." },
   { name: "clock", description: "Returns the current date and time, optionally in a requested IANA timezone." },
   { name: "wikipedia_search", description: "Looks up an English Wikipedia article and returns a short attributed extract." },
-  { name: "text_analyze", description: "Counts words, characters, sentences, and estimated reading time." }
+  { name: "text_analyze", description: "Counts words, characters, sentences, and estimated reading time." },
+  { name: "memory_save", description: "Saves a short memory only when the signed-in user explicitly asks." },
+  { name: "memory_list", description: "Lists only the signed-in user’s saved memories." },
+  { name: "memory_delete", description: "Deletes one of the signed-in user’s saved memories by label." },
+  { name: "task_plan", description: "Runs up to five explicit, read-only tool steps in order." }
 ];
 
 async function verifyUser(request) {
@@ -25,10 +29,70 @@ async function verifyUser(request) {
     });
     if (!response.ok) return null;
     const user = await response.json();
-    return user && typeof user.id === "string" ? { id: user.id } : null;
+    return user && typeof user.id === "string" ? { id: user.id, accessToken: authorization.slice(7) } : null;
   } catch {
     return null;
   }
+}
+
+async function memoryRequest(user, method, query = "", payload = null) {
+  const headers = {
+    apikey: SUPABASE_KEY,
+    authorization: "Bearer " + user.accessToken,
+    accept: "application/json"
+  };
+  if (payload !== null) headers["content-type"] = "application/json";
+  if (method === "POST" || method === "DELETE") headers.prefer = "return=representation";
+
+  const response = await fetch(SUPABASE_URL + "/rest/v1/agent_memories" + query, {
+    method,
+    headers,
+    body: payload === null ? undefined : JSON.stringify(payload)
+  });
+  const raw = await response.text();
+  let result = [];
+  if (raw) {
+    try { result = JSON.parse(raw); }
+    catch { throw new Error("The memory service returned an unreadable response."); }
+  }
+  if (!response.ok) {
+    const message = result?.message || result?.hint || "Memory request failed.";
+    throw new Error(String(message).slice(0, 220));
+  }
+  return result;
+}
+
+async function saveMemory(user, label, content) {
+  const cleanLabel = String(label || "").trim();
+  const cleanContent = String(content || "").trim();
+  if (!cleanLabel || cleanLabel.length > 80) throw new Error("Memory label must be 1–80 characters.");
+  if (!cleanContent || cleanContent.length > 1000) throw new Error("Memory content must be 1–1,000 characters.");
+  if (/\b(password|passcode|api[ _-]?key|access[ _-]?token|private[ _-]?key|secret|credit[ _-]?card|bank[ _-]?account)\b/i.test(cleanLabel + " " + cleanContent)) {
+    throw new Error("For safety, Brain-X will not save passwords, credentials, or financial secrets.");
+  }
+  const inserted = await memoryRequest(user, "POST", "", {
+    user_id: user.id, label: cleanLabel, content: cleanContent
+  });
+  return inserted[0] || null;
+}
+
+async function listMemories(user) {
+  const params = new URLSearchParams({
+    select: "id,label,content,created_at",
+    user_id: "eq." + user.id,
+    order: "created_at.desc",
+    limit: "30"
+  });
+  return await memoryRequest(user, "GET", "?" + params.toString());
+}
+
+async function deleteMemory(user, label) {
+  const params = new URLSearchParams({
+    user_id: "eq." + user.id,
+    label: "eq." + label,
+    select: "id,label"
+  });
+  return await memoryRequest(user, "DELETE", "?" + params.toString());
 }
 
 function parseArithmetic(expression) {
@@ -170,18 +234,20 @@ function helpReply() {
   return [
     "Hi! I'm Brain-X Agent Alpha.",
     "",
-    "My own language model is still being trained, so I won't pretend to understand every open-ended question yet. My first tool set is working for:",
+    "My own language model is still being trained, so I won't pretend to understand every open-ended question yet. My current tool set is working for:",
     "• Arithmetic calculations",
     "• Common unit conversions",
     "• Current time and date",
     "• English Wikipedia lookups",
     "• Word and text statistics",
+    "• Your private saved memories (only when you explicitly ask)",
+    "• Multi-step read-only plans with 2–5 steps",
     "",
     "Try: \"Calculate 24 * (6 + 3)\", \"Convert 5 km to miles\", or \"Who is Ada Lovelace?\""
   ].join("\n");
 }
 
-async function runAgentTask(task) {
+async function runSingleToolTask(task, user) {
   const text = String(task || "").trim();
   if (!text) throw new Error("Please enter a task.");
   if (text.length > MAX_TASK_LENGTH) throw new Error("Please keep each task under " + MAX_TASK_LENGTH + " characters.");
@@ -207,6 +273,54 @@ async function runAgentTask(task) {
   };
 }
 
+async function runAgentTask(task, user) {
+  const text = String(task || "").trim();
+  const remember = text.match(/^remember(?:\s+this)?\s*:\s*([^|]+)\|\s*([\s\S]+)$/i);
+  if (remember) {
+    const memory = await saveMemory(user, remember[1], remember[2]);
+    return { reply: memory
+      ? "Saved to your private Brain-X memory as “" + memory.label + "”. You can ask “show my memories” or say “forget: " + memory.label + "”."
+      : "The memory was saved, but the database did not return its record.", tool: "memory_save" };
+  }
+
+  if (/^(?:show|list)\s+(?:my\s+)?memories$|^what\s+do\s+you\s+remember\??$/i.test(text)) {
+    const memories = await listMemories(user);
+    if (!memories.length) return { reply: "You have no saved Brain-X memories yet. To save one, write: remember: label | information", tool: "memory_list" };
+    const lines = memories.map((item, index) => (index + 1) + ". **" + item.label + "** — " + item.content);
+    return { reply: "Your private saved memories:\n\n" + lines.join("\n") + "\n\nYou can remove one with “forget: label”.", tool: "memory_list" };
+  }
+
+  const forget = text.match(/^forget\s*:\s*([\s\S]+)$/i);
+  if (forget) {
+    const deleted = await deleteMemory(user, forget[1].trim());
+    return { reply: deleted.length
+      ? "Deleted the saved memory “" + forget[1].trim() + "”."
+      : "I couldn't find a saved memory with that exact label.", tool: "memory_delete" };
+  }
+
+  const plan = text.match(/^plan\s*:\s*([\s\S]+)$/i);
+  if (plan) {
+    const steps = plan[1].split("\n")
+      .map(line => line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, "").trim())
+      .filter(Boolean);
+    if (steps.length < 2 || steps.length > 5) {
+      throw new Error("A plan must contain 2–5 lines, one supported tool task per line.");
+    }
+    const results = [];
+    for (let index = 0; index < steps.length; index++) {
+      const result = await runSingleToolTask(steps[index], user);
+      if (result.tool === "no_matching_tool") {
+        results.push((index + 1) + ". " + steps[index] + "\n   Not run: this task does not match an available tool.");
+      } else {
+        results.push((index + 1) + ". " + steps[index] + "\n   " + result.reply);
+      }
+    }
+    return { reply: "Plan completed in order (read-only tool steps):\n\n" + results.join("\n\n"), tool: "task_plan" };
+  }
+
+  return runSingleToolTask(text, user);
+}
+
 async function handleChat(request) {
   const user = await verifyUser(request);
   if (!user) return json({ error:"Please sign in again to use Brain-X." }, 401);
@@ -216,7 +330,7 @@ async function handleChat(request) {
   const latest = [...messages].reverse().find(message => message && message.role === "user");
   const task = typeof latest?.content === "string" ? latest.content : "";
   try {
-    const result = await runAgentTask(task);
+    const result = await runAgentTask(task, user);
     return json({
       reply:result.reply,
       model:"Brain-X Agent Alpha (tool runtime; base model not trained)",
@@ -233,7 +347,7 @@ async function handleAgentRun(request) {
   let body;
   try { body = await request.json(); } catch { return json({ error:"Request body must be valid JSON." }, 400); }
   try {
-    const result = await runAgentTask(body.task);
+    const result = await runAgentTask(body.task, user);
     return json({ ok:true, reply:result.reply, tool:result.tool, userId:user.id, modelReady:false });
   } catch (error) {
     return json({ error:error instanceof Error ? error.message : "Agent task failed." }, 400);
