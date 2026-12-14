@@ -4,6 +4,7 @@ Only public readiness and unauthenticated access controls are checked here.
 """
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -32,14 +33,23 @@ def request(path, method="GET", payload=None):
 
 
 def main():
-    status, health = request("/api/health")
-    assert status == 200, f"Health returned HTTP {status}: {health}"
+    # A Worker deployment can race this workflow after a push. Wait briefly for
+    # the health endpoint to report the newly deployed tool set.
+    expected_agent_tools = {"memory_save", "memory_list", "memory_delete", "task_plan"}
+    health = None
+    for attempt in range(15):
+        status, candidate = request("/api/health")
+        available = set(candidate.get("tools", [])) if isinstance(candidate, dict) else set()
+        if status == 200 and expected_agent_tools.issubset(available):
+            health = candidate
+            break
+        time.sleep(2)
+    assert health is not None, f"Agent Alpha tool set did not appear after deployment; last response: {candidate}"
     assert health.get("ok") is True
     assert health.get("agentRuntimeReady") is True
     assert health.get("agentToolsReady") is True
     assert health.get("textModelReady") is False, "Do not report an untrained model as ready."
     assert health.get("thirdPartyModelApis") is False
-    assert {"memory_save", "memory_list", "memory_delete", "task_plan"}.issubset(set(health.get("tools", [])))
     print("PASS: health reports Agent Alpha tools online and base model not trained.")
 
     status, catalog = request("/api/agent/tools")
