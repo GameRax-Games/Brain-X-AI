@@ -13,11 +13,11 @@ import torch
 from torch.nn.utils import clip_grad_norm_
 
 from .model import BrainXConfig, BrainXLanguageModel
-from .tokenizer import ByteTokenizer, PAD_ID, BOS_ID, EOS_ID
+from .tokenizer import ByteTokenizer, load_tokenizer_for_checkpoint
 
 
-def load_pairs(path: Path, block_size: int):
-    tokenizer = ByteTokenizer()
+def load_pairs(path: Path, block_size: int, tokenizer=None):
+    tokenizer = tokenizer or ByteTokenizer()
     samples = []
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -31,15 +31,15 @@ def load_pairs(path: Path, block_size: int):
         if not prompt or not answer:
             continue
         prefix_ids = tokenizer.encode(f"User: {prompt}\nBrain-X:")
-        answer_ids = tokenizer.encode(" " + answer + "\n") + [EOS_ID]
-        sequence = ([BOS_ID] + prefix_ids + answer_ids)[:block_size + 1]
+        answer_ids = tokenizer.encode(" " + answer + "\n") + [tokenizer.eos_id]
+        sequence = ([tokenizer.bos_id] + prefix_ids + answer_ids)[:block_size + 1]
         if len(sequence) < len(prefix_ids) + 3:
             continue
         inputs = sequence[:-1]
         labels = sequence[1:]
-        first_answer_target = len(prefix_ids)
-        labels[:first_answer_target] = [-100] * min(first_answer_target, len(labels))
-        inputs += [PAD_ID] * (block_size - len(inputs))
+        first_answer_target = min(len(prefix_ids), len(labels))
+        labels[:first_answer_target] = [-100] * first_answer_target
+        inputs += [tokenizer.pad_id] * (block_size - len(inputs))
         labels += [-100] * (block_size - len(labels))
         samples.append((inputs, labels))
     if len(samples) < 100:
@@ -67,9 +67,10 @@ def main():
         print("Warning: CPU fine-tuning is for small smoke tests; use a GPU for real training.")
     saved = torch.load(args.base_checkpoint, map_location=device, weights_only=True)
     config = BrainXConfig(**saved["config"])
+    tokenizer = load_tokenizer_for_checkpoint(args.base_checkpoint, saved)
     model = BrainXLanguageModel(config).to(device)
     model.load_state_dict(saved["model"])
-    inputs, labels = load_pairs(args.data, config.block_size)
+    inputs, labels = load_pairs(args.data, config.block_size, tokenizer=tokenizer)
     split = max(1, int(len(inputs) * 0.95))
     if split >= len(inputs):
         split = len(inputs) - 1
@@ -94,8 +95,20 @@ def main():
                 _, val_loss = model(val_inputs[:sample].to(device), val_labels[:sample].to(device))
             model.train()
             print(f"step {step}/{args.steps} | train {loss.item():.4f} | val {val_loss.item():.4f}")
-            torch.save({"model": model.state_dict(), "config": config.to_dict(),
-                        "step": step, "source": "brainx_random_base_plus_sft"}, args.out)
+            output = {
+                "model": model.state_dict(),
+                "config": config.to_dict(),
+                "step": step,
+                "source": "brainx_random_base_plus_sft",
+                "tokenizer_type": saved.get("tokenizer_type", "byte"),
+                "tokenizer_file": saved.get("tokenizer_file"),
+            }
+            torch.save(output, args.out)
+            if output["tokenizer_type"] == "bpe" and saved.get("tokenizer_file"):
+                sidecar = args.base_checkpoint.parent / Path(saved["tokenizer_file"]).name
+                target = args.out.parent / Path(saved["tokenizer_file"]).name
+                if sidecar.is_file() and sidecar.resolve() != target.resolve():
+                    target.write_bytes(sidecar.read_bytes())
     print(f"Saved instruction-tuned Brain-X checkpoint: {args.out}")
 
 
