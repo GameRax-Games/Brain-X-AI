@@ -321,6 +321,56 @@ async function runAgentTask(task, user) {
   return runSingleToolTask(text, user);
 }
 
+async function handleMemories(request) {
+  const user = await verifyUser(request);
+  if (!user) return json({ error: "Authentication required. Sign in to Brain-X first." }, 401);
+
+  try {
+    if (request.method === "GET") {
+      const memories = await listMemories(user);
+      return json({ ok: true, memories });
+    }
+    if (request.method === "POST") {
+      let body;
+      try { body = await request.json(); }
+      catch { return json({ error: "Request body must be valid JSON." }, 400); }
+      const memory = await saveMemory(user, body.label, body.content);
+      return json({ ok: true, memory }, 201);
+    }
+    if (request.method === "DELETE") {
+      let body;
+      try { body = await request.json(); }
+      catch { return json({ error: "Request body must be valid JSON." }, 400); }
+      const label = String(body.label || "").trim();
+      if (!label || label.length > 80) return json({ error: "Provide the exact memory label (1–80 characters)." }, 400);
+      const deleted = await deleteMemory(user, label);
+      return json({ ok: true, deleted: deleted.length });
+    }
+    return json({ error: "Method not allowed." }, 405);
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Memory operation failed." }, 400);
+  }
+}
+
+async function handlePlan(request) {
+  const user = await verifyUser(request);
+  if (!user) return json({ error: "Authentication required. Sign in to Brain-X first." }, 401);
+  let body;
+  try { body = await request.json(); }
+  catch { return json({ error: "Request body must be valid JSON." }, 400); }
+  if (!Array.isArray(body.steps) || body.steps.length < 2 || body.steps.length > 5 ||
+      body.steps.some(step => typeof step !== "string" || !step.trim() || step.length > 1000)) {
+    return json({ error: "Provide 2–5 non-empty task steps, each up to 1,000 characters." }, 400);
+  }
+  try {
+    const planText = "plan:\\n" + body.steps.map((step, index) => (index + 1) + ". " + step.trim()).join("\\n");
+    const result = await runAgentTask(planText, user);
+    return json({ ok: true, reply: result.reply, tool: result.tool, modelReady: false });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Plan execution failed." }, 400);
+  }
+}
+
 async function handleChat(request) {
   const user = await verifyUser(request);
   if (!user) return json({ error:"Please sign in again to use Brain-X." }, 401);
@@ -375,6 +425,8 @@ export default {
     if (url.pathname === "/api/agent/tools" && request.method === "GET") {
       return json({ ok:true, tools:TOOL_CATALOG, baseModelReady:false });
     }
+    if (url.pathname === "/api/agent/memories") return handleMemories(request);
+    if (url.pathname === "/api/agent/plan" && request.method === "POST") return handlePlan(request);
     if (url.pathname === "/api/agent/run" && request.method === "POST") return handleAgentRun(request);
     if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request);
     if (url.pathname === "/api/video" && request.method === "POST") {
