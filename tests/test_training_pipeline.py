@@ -43,3 +43,29 @@ def test_bpe_training_pipeline_saves_matching_tokenizer_and_checkpoint(tmp_path)
     assert saved["config"]["vocab_size"] >= 260
     assert saved["config"]["eos_token_id"] >= 0
     assert saved["step"] == 2
+    assert "optimizer" in saved
+    assert "scaler" in saved
+
+    resume_command = [
+        sys.executable,
+        "-m",
+        "brainx.train",
+        "--data-dir", str(data_dir),
+        "--out", str(checkpoint),
+        "--resume-from", str(checkpoint),
+        "--reuse-tokenizer",
+        "--steps", "1",
+        "--batch-size", "2",
+        "--block-size", "32",
+        "--d-model", "32",
+        "--layers", "1",
+        "--heads", "2",
+        "--eval-every", "1",
+    ]
+    subprocess.run(resume_command, check=True, capture_output=True, text=True)
+
+    resumed = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    assert resumed["step"] == 3
+    assert resumed["tokenizer_type"] == "bpe"
+    assert resumed["tokenizer_file"] == tokenizer_path.name
+    assert "optimizer" in resumed
