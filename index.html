@@ -59,8 +59,9 @@
       <div id="videoStatus" class="typing hidden"></div><div id="videoResult" class="video-result hidden"></div>
     </div></div>
   </section>
+  <input id="fileInput" type="file" accept=".txt,.md,.csv,.json,.py,.js,.ts,.html,.css,text/plain,text/markdown,text/csv,application/json" hidden>
   <div class="composer-wrap" id="composerWrap">
-    <div class="composer"><textarea id="prompt" rows="1" placeholder="Message Brain-X AI..."></textarea><div class="composer-bottom"><span class="hint">Enter to send · Shift + Enter for a new line</span><div class="compose-actions"><button class="icon-btn" id="mic" title="Dictate">♩</button><button class="send-btn" id="send">Send ↑</button></div></div></div>
+    <div class="composer"><textarea id="prompt" rows="1" placeholder="Message Brain-X AI..."></textarea><div class="composer-bottom"><span class="hint">Enter to send · Shift + Enter for a new line</span><div class="compose-actions"><button class="icon-btn" id="fileButton" title="Analyze a text or code file">📎</button><button class="icon-btn" id="mic" title="Dictate">♩</button><button class="send-btn" id="send">Send ↑</button></div></div></div>
   </div>
 </main>
 </div>
@@ -198,6 +199,38 @@
       if(jobId)await client.from("video_jobs").update({status:"failed",error_message:String(error.message||"Generation failed").slice(0,500)}).eq("id",jobId);
     }finally{el("generateVideo").disabled=false;}
   }
+  async function analyzeUploadedFile(file){
+    if(!session){toast("Sign in to use file analysis.");return;}
+    if(!file)return;
+    if(file.size>100000){toast("Files are limited to 100 KB.");return;}
+    const allowed=/\.(txt|md|csv|json|py|js|ts|html|css)$/i;
+    if(!allowed.test(file.name)){toast("Choose a TXT, MD, CSV, JSON, PY, JS, TS, HTML, or CSS file.");return;}
+    setBusy(true);
+    try{
+      const content=await file.text();
+      const response=await fetch("/api/agent/files/analyze",{
+        method:"POST",
+        headers:{
+          "Content-Type":"application/json",
+          "Authorization":"Bearer "+session.access_token,
+          "apikey":SUPABASE_KEY
+        },
+        body:JSON.stringify({filename:file.name,content})
+      });
+      const payload=await response.json();
+      if(!response.ok)throw new Error(payload.error||"File analysis failed.");
+      addMessage("user","Analyze file: "+file.name);
+      addMessage("assistant",payload.reply||"File analysis completed.");
+      toast("File analyzed. Its contents were not saved to chat history.");
+    }catch(error){
+      console.error(error);
+      toast(error.message||"File analysis failed.");
+    }finally{
+      setBusy(false);
+      el("fileInput").value="";
+      el("prompt").focus();
+    }
+  }
   function startVoice(){
     const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SpeechRecognition){toast("Voice input is not supported in this browser.");return;}
@@ -214,6 +247,8 @@
   el("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendMessage(el("prompt").value);}});
   el("prompt").addEventListener("input",()=>{el("prompt").style.height="auto";el("prompt").style.height=Math.min(el("prompt").scrollHeight,140)+"px";});
   el("mic").onclick=startVoice;el("voiceToggle").onclick=startVoice;el("generateVideo").onclick=generateVideo;
+  el("fileButton").onclick=()=>el("fileInput").click();
+  el("fileInput").addEventListener("change",event=>analyzeUploadedFile(event.target.files?.[0]));
   document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>sendMessage(b.getAttribute("data-prompt")));
   client.auth.getSession().then(({data})=>{session=data.session;user=data.session?.user||null;updateUser();if(session)loadHistory();});
   client.auth.onAuthStateChange((_event,newSession)=>{session=newSession;user=newSession?.user||null;updateUser();if(session)loadHistory();});
