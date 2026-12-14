@@ -1,10 +1,271 @@
-const APP="https://raw.githubusercontent.com/GameRax-Games/Brain-X-AI/main/index.html";
-const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
-export default {async fetch(request){
- const url=new URL(request.url);
- if(url.pathname==="/api/health")return json({ok:true,thirdPartyModelApis:false,textModelReady:false,videoModelReady:false,status:"training_required"});
- if(url.pathname==="/api/chat"&&request.method==="POST")return json({error:"Brain-X's own language model has not been trained and installed yet. No third-party model is used."},503);
- if(url.pathname==="/api/video"&&request.method==="POST")return json({error:"Brain-X's own video model has not been trained and installed yet. No external video model is used."},503);
- if(url.pathname.startsWith("/api/"))return json({error:"Not found"},404);
- return fetch(APP);
-}};
+const APP = "https://raw.githubusercontent.com/GameRax-Games/Brain-X-AI/main/index.html";
+const SUPABASE_URL = "https://uqzpeolvxgchuyejuytc.supabase.co";
+const MAX_TASK_LENGTH = 4000;
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
+});
+
+const TOOL_CATALOG = [
+  { name: "calculator", description: "Safely evaluates arithmetic: +, -, *, /, ^ and parentheses." },
+  { name: "unit_convert", description: "Converts common length, mass, and temperature units." },
+  { name: "clock", description: "Returns the current date and time, optionally in a requested IANA timezone." },
+  { name: "wikipedia_search", description: "Looks up an English Wikipedia article and returns a short attributed extract." },
+  { name: "text_analyze", description: "Counts words, characters, sentences, and estimated reading time." }
+];
+
+async function verifyUser(request) {
+  const authorization = request.headers.get("authorization") || "";
+  const apiKey = request.headers.get("apikey") || "";
+  if (!authorization.startsWith("Bearer ") || !apiKey) return null;
+  try {
+    const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: { authorization, apikey: apiKey, accept: "application/json" }
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return user && typeof user.id === "string" ? { id: user.id } : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseArithmetic(expression) {
+  const compact = expression.replace(/\s+/g, "");
+  const tokens = compact.match(/(?:\d+(?:\.\d*)?|\.\d+|[()+\-*/^])/g) || [];
+  if (!compact || tokens.join("") !== compact || tokens.length > 120) {
+    throw new Error("Please provide a basic arithmetic expression, such as 12 * (4 + 3).");
+  }
+  let index = 0;
+  const peek = () => tokens[index];
+  const take = () => tokens[index++];
+
+  function primary() {
+    const token = take();
+    if (token === "(") {
+      const value = sum();
+      if (take() !== ")") throw new Error("There is a missing closing parenthesis.");
+      return value;
+    }
+    if (token === undefined || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token)) {
+      throw new Error("The arithmetic expression is not valid.");
+    }
+    return Number(token);
+  }
+  function power() {
+    let value;
+    if (peek() === "+") { take(); value = power(); }
+    else if (peek() === "-") { take(); value = -power(); }
+    else value = primary();
+    if (peek() === "^") { take(); value = Math.pow(value, power()); }
+    return value;
+  }
+  function product() {
+    let value = power();
+    while (peek() === "*" || peek() === "/") {
+      const operator = take();
+      const right = power();
+      if (operator === "/" && right === 0) throw new Error("Division by zero is not defined.");
+      value = operator === "*" ? value * right : value / right;
+    }
+    return value;
+  }
+  function sum() {
+    let value = product();
+    while (peek() === "+" || peek() === "-") {
+      const operator = take();
+      const right = product();
+      value = operator === "+" ? value + right : value - right;
+    }
+    return value;
+  }
+  const result = sum();
+  if (index !== tokens.length || !Number.isFinite(result)) {
+    throw new Error("The arithmetic expression is incomplete or outside the supported range.");
+  }
+  return result;
+}
+
+function findMathExpression(task) {
+  const marker = task.match(/(?:calculate|compute|evaluate|solve|what\s+is)\s*[:\-]?\s*(.+)$/i);
+  const expression = (marker ? marker[1] : task).replace(/[?=.!]+$/g, "").trim();
+  return /[+\-*/^()]/.test(expression) ? expression : null;
+}
+
+const UNIT_GROUPS = {
+  length: { mm:0.001, cm:0.01, m:1, meter:1, meters:1, km:1000, kilometer:1000, kilometers:1000, in:0.0254, inch:0.0254, inches:0.0254, ft:0.3048, foot:0.3048, feet:0.3048, yd:0.9144, yard:0.9144, yards:0.9144, mi:1609.344, mile:1609.344, miles:1609.344 },
+  mass: { mg:0.000001, g:0.001, gram:0.001, grams:0.001, kg:1, kilogram:1, kilograms:1, lb:0.45359237, lbs:0.45359237, pound:0.45359237, pounds:0.45359237, oz:0.028349523125, ounce:0.028349523125, ounces:0.028349523125 }
+};
+function normalizeUnit(unit) { return unit.toLowerCase().replace(/°/g, "").replace(/\s+/g, ""); }
+
+function convertUnits(value, fromRaw, toRaw) {
+  const from = normalizeUnit(fromRaw), to = normalizeUnit(toRaw);
+  const c = ["c", "celsius", "centigrade"], f = ["f", "fahrenheit"], k = ["k", "kelvin"];
+  if ([...c,...f,...k].includes(from) && [...c,...f,...k].includes(to)) {
+    let n = value;
+    if (f.includes(from)) n = (value - 32) * 5 / 9;
+    if (k.includes(from)) n = value - 273.15;
+    if (c.includes(to)) return n;
+    if (f.includes(to)) return n * 9 / 5 + 32;
+    return n + 273.15;
+  }
+  for (const group of Object.values(UNIT_GROUPS)) {
+    if (group[from] !== undefined && group[to] !== undefined) return value * group[from] / group[to];
+  }
+  throw new Error("That unit pair is not supported yet. Try length, mass, or temperature units.");
+}
+
+function tryConversion(task) {
+  const match = task.match(/(?:convert\s+)?(-?(?:\d+\.?\d*|\.\d+))\s*([a-zA-Z°]+)\s+(?:to|in)\s+([a-zA-Z°]+)/i);
+  if (!match) return null;
+  const value = Number(match[1]), result = convertUnits(value, match[2], match[3]);
+  return value + " " + match[2] + " = " + Number(result.toPrecision(10)) + " " + match[3];
+}
+
+function getTime(task) {
+  const zoneMatch = task.match(/(?:in|for)\s+([A-Za-z_]+(?:\/[A-Za-z_+-]+)+)$/i);
+  const zone = zoneMatch ? zoneMatch[1] : "UTC";
+  try {
+    const formatted = new Intl.DateTimeFormat("en", { dateStyle:"full", timeStyle:"long", timeZone:zone }).format(new Date());
+    return "Current time: " + formatted + " (" + zone + ").";
+  } catch {
+    throw new Error("I could not recognize that timezone. Try UTC, Asia/Karachi, Europe/London, or America/New_York.");
+  }
+}
+
+function analyzeText(task) {
+  const match = task.match(/(?:count|analyze|analyse)\s+(?:the\s+)?(?:words|text|this text)\s*[:\-]?\s*([\s\S]+)/i);
+  const text = match ? match[1].trim() : "";
+  if (!text) return null;
+  const words = text.match(/\b[\p{L}\p{N}’'-]+\b/gu) || [];
+  const sentences = text.split(/[.!?]+/).filter(part => part.trim()).length;
+  return "Text analysis:\n- Words: " + words.length + "\n- Characters: " + text.length + "\n- Sentences: " + sentences + "\n- Estimated reading time: about " + Math.max(1, Math.ceil(words.length / 200)) + " minute(s).";
+}
+
+async function searchWikipedia(task) {
+  const query = task
+    .replace(/^(?:search\s+(?:wikipedia\s+)?for|look\s+up|who\s+is|what\s+is|tell\s+me\s+about)\s+/i, "")
+    .replace(/[?!.]+$/g, "").trim();
+  if (!query) throw new Error("Please include a topic to look up.");
+  const params = new URLSearchParams({
+    action:"query", generator:"search", gsrsearch:query, gsrlimit:"3",
+    prop:"extracts|info", exintro:"1", explaintext:"1", exchars:"1200",
+    inprop:"url", format:"json", formatversion:"2"
+  });
+  const response = await fetch("https://en.wikipedia.org/w/api.php?" + params.toString(), {
+    headers: { accept:"application/json", "api-user-agent":"BrainXAgent/0.1 (https://github.com/GameRax-Games/Brain-X-AI)" }
+  });
+  if (!response.ok) throw new Error("Wikipedia lookup is temporarily unavailable. Please try again.");
+  const payload = await response.json();
+  const pages = payload?.query?.pages || [];
+  const page = pages.find(item => item.extract && item.title);
+  if (!page) return "I could not find a useful English Wikipedia article for \"" + query + "\". Try a more specific topic.";
+  const url = page.fullurl || "https://en.wikipedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"));
+  return page.title + "\n\n" + String(page.extract).slice(0, 1800) + "\n\nSource: " + url + "\nNote: This is a short extract from Wikipedia, not an independent verification.";
+}
+
+function helpReply() {
+  return [
+    "Hi! I'm Brain-X Agent Alpha.",
+    "",
+    "My own language model is still being trained, so I won't pretend to understand every open-ended question yet. My first tool set is working for:",
+    "• Arithmetic calculations",
+    "• Common unit conversions",
+    "• Current time and date",
+    "• English Wikipedia lookups",
+    "• Word and text statistics",
+    "",
+    "Try: \"Calculate 24 * (6 + 3)\", \"Convert 5 km to miles\", or \"Who is Ada Lovelace?\""
+  ].join("\n");
+}
+
+async function runAgentTask(task) {
+  const text = String(task || "").trim();
+  if (!text) throw new Error("Please enter a task.");
+  if (text.length > MAX_TASK_LENGTH) throw new Error("Please keep each task under " + MAX_TASK_LENGTH + " characters.");
+  if (/^(?:hi|hello|hey|salaam|assalam(?:ualaikum)?)[!.\s]*$/i.test(text)) {
+    return { reply:"Hello! I'm Brain-X Agent Alpha. My tool runtime is online, while my own language model is still in training. Type \"help\" to see what I can do.", tool:"greeting" };
+  }
+  const conversion = tryConversion(text);
+  if (conversion) return { reply:conversion, tool:"unit_convert" };
+  const expression = findMathExpression(text);
+  if (expression) return { reply:expression + " = " + Number(parseArithmetic(expression).toPrecision(12)), tool:"calculator" };
+  if (/\b(?:what(?:'s| is) the time|current time|what time is it|today'?s date|what is the date|current date)\b/i.test(text)) {
+    return { reply:getTime(text), tool:"clock" };
+  }
+  const analysis = analyzeText(text);
+  if (analysis) return { reply:analysis, tool:"text_analyze" };
+  if (/^(?:help|what can you do|list tools)[?.!]*$/i.test(text)) return { reply:helpReply(), tool:"help" };
+  if (/^(?:search\s+(?:wikipedia\s+)?for|look\s+up|who\s+is|what\s+is|tell\s+me\s+about)\s+/i.test(text)) {
+    return { reply:await searchWikipedia(text), tool:"wikipedia_search" };
+  }
+  return {
+    reply:"I received your message. Brain-X Agent Alpha can currently use its calculator, unit converter, clock, text analyzer, and English Wikipedia lookup. Its own language model has not been trained yet, so open-ended conversation and advanced reasoning are not available yet. Type \"help\" to see examples.",
+    tool:"no_matching_tool"
+  };
+}
+
+async function handleChat(request) {
+  const user = await verifyUser(request);
+  if (!user) return json({ error:"Please sign in again to use Brain-X." }, 401);
+  let body;
+  try { body = await request.json(); } catch { return json({ error:"Request body must be valid JSON." }, 400); }
+  const messages = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
+  const latest = [...messages].reverse().find(message => message && message.role === "user");
+  const task = typeof latest?.content === "string" ? latest.content : "";
+  try {
+    const result = await runAgentTask(task);
+    return json({
+      reply:result.reply,
+      model:"Brain-X Agent Alpha (tool runtime; base model not trained)",
+      agent:{ runtimeReady:true, baseModelReady:false, toolsUsed:[result.tool] }
+    });
+  } catch (error) {
+    return json({ error:error instanceof Error ? error.message : "Agent task failed." }, 400);
+  }
+}
+
+async function handleAgentRun(request) {
+  const user = await verifyUser(request);
+  if (!user) return json({ error:"Authentication required. Sign in to Brain-X first." }, 401);
+  let body;
+  try { body = await request.json(); } catch { return json({ error:"Request body must be valid JSON." }, 400); }
+  try {
+    const result = await runAgentTask(body.task);
+    return json({ ok:true, reply:result.reply, tool:result.tool, userId:user.id, modelReady:false });
+  } catch (error) {
+    return json({ error:error instanceof Error ? error.message : "Agent task failed." }, 400);
+  }
+}
+
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status:204, headers:{
+        "access-control-allow-origin":url.origin,
+        "access-control-allow-methods":"GET,POST,OPTIONS",
+        "access-control-allow-headers":"authorization, apikey, content-type"
+      }});
+    }
+    if (url.pathname === "/api/health" && request.method === "GET") {
+      return json({
+        ok:true, agentRuntimeReady:true, agentToolsReady:true,
+        textModelReady:false, videoModelReady:false, thirdPartyModelApis:false,
+        status:"agent_alpha_tools_online_model_training_required",
+        tools:TOOL_CATALOG.map(tool => tool.name)
+      });
+    }
+    if (url.pathname === "/api/agent/tools" && request.method === "GET") {
+      return json({ ok:true, tools:TOOL_CATALOG, baseModelReady:false });
+    }
+    if (url.pathname === "/api/agent/run" && request.method === "POST") return handleAgentRun(request);
+    if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request);
+    if (url.pathname === "/api/video" && request.method === "POST") {
+      return json({ error:"Brain-X's own video model has not been trained and installed yet. No external video model is used." }, 503);
+    }
+    if (url.pathname.startsWith("/api/")) return json({ error:"Not found" }, 404);
+    return fetch(APP);
+  }
+};
