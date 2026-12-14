@@ -9,27 +9,33 @@ from pathlib import Path
 import torch
 from torch.nn.utils import clip_grad_norm_
 
+from .bpe_tokenizer import BrainXBpeTokenizer
 from .model import BrainXConfig, BrainXLanguageModel
-from .tokenizer import ByteTokenizer, EOS_ID
+from .tokenizer import ByteTokenizer
 
 
-def load_corpus(data_dir: Path) -> torch.Tensor:
-    paths = sorted(data_dir.rglob("*.txt"))
+def find_text_files(data_dir: Path) -> list[Path]:
+    paths = sorted(Path(data_dir).rglob("*.txt"))
+    paths = [path for path in paths if path.is_file() and path.stat().st_size > 0]
     if not paths:
-        raise SystemExit(f"No .txt training files found in {data_dir}")
-    chunks = [p.read_text(encoding="utf-8", errors="replace").strip() for p in paths]
-    chunks = [item for item in chunks if item]
-    if not chunks:
-        raise SystemExit("Training files were empty.")
-    tokenizer = ByteTokenizer()
-    encoded = []
-    for text in chunks:
+        raise SystemExit(f"No non-empty .txt training files found in {data_dir}")
+    return paths
+
+
+def load_corpus(data_dir: Path, tokenizer=None) -> torch.Tensor:
+    paths = find_text_files(data_dir)
+    tokenizer = tokenizer or ByteTokenizer()
+    encoded: list[int] = []
+    for path in paths:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+        if not text:
+            continue
         encoded.extend(tokenizer.encode(text, add_bos=True))
-        encoded.append(EOS_ID)
+        encoded.append(tokenizer.eos_id)
     if len(encoded) < 4096:
         raise SystemExit(
-            f"Only {len(encoded):,} byte-tokens found. Add a larger, legally usable "
-            "corpus (4,096 is only a smoke-test minimum; millions are recommended)."
+            f"Only {len(encoded):,} tokens found after tokenization. Add a larger, legally usable "
+            "corpus (4,096 is only a smoke-test minimum; millions or more are recommended)."
         )
     return torch.tensor(encoded, dtype=torch.long)
 
@@ -71,6 +77,12 @@ def main():
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--eval-every", type=int, default=250)
     parser.add_argument("--seed", type=int, default=20261211)
+    parser.add_argument("--tokenizer-type", choices=("bpe", "byte"), default="bpe")
+    parser.add_argument("--tokenizer-path", type=Path, default=None)
+    parser.add_argument("--tokenizer-vocab-size", type=int, default=16000)
+    parser.add_argument("--tokenizer-min-frequency", type=int, default=2)
+    parser.add_argument("--reuse-tokenizer", action="store_true",
+                        help="Reuse an existing BPE tokenizer file instead of training a new vocabulary.")
     args = parser.parse_args()
 
     random.seed(args.seed)
@@ -78,17 +90,46 @@ def main():
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Training from RANDOM initialization on {device}. No pretrained weights are loaded.")
+    print(f"Training from RANDOM initialization on {device}. No pretrained model weights are loaded.")
     if device.type == "cpu":
         print("CPU mode is for smoke tests only. Use a CUDA GPU for meaningful training.")
 
-    all_tokens = load_corpus(args.data_dir)
+    paths = find_text_files(args.data_dir)
+    tokenizer_path = args.tokenizer_path or args.out.with_name(f"{args.out.stem}.tokenizer.json")
+    tokenizer = None
+    tokenizer_type = args.tokenizer_type
+
+    if tokenizer_type == "bpe":
+        if args.reuse_tokenizer:
+            if not tokenizer_path.is_file():
+                raise SystemExit(f"--reuse-tokenizer was set but the tokenizer file does not exist: {tokenizer_path}")
+            tokenizer = BrainXBpeTokenizer.from_file(tokenizer_path)
+            print(f"Reusing Brain-X BPE tokenizer: {tokenizer_path}")
+        else:
+            print("Training Brain-X byte-level BPE vocabulary from the supplied text corpus...")
+            tokenizer = BrainXBpeTokenizer.train_from_files(
+                paths,
+                tokenizer_path,
+                vocab_size=args.tokenizer_vocab_size,
+                min_frequency=args.tokenizer_min_frequency,
+            )
+            print(f"Saved corpus-trained tokenizer: {tokenizer_path} | vocabulary: {tokenizer.vocab_size:,}")
+    elif args.reuse_tokenizer or args.tokenizer_path:
+        raise SystemExit("--reuse-tokenizer and --tokenizer-path can only be used with --tokenizer-type bpe.")
+
+    all_tokens = load_corpus(args.data_dir, tokenizer)
     split = int(len(all_tokens) * 0.90)
     if split <= args.block_size + 1 or len(all_tokens) - split <= args.block_size + 1:
         raise SystemExit("Corpus too small for this block size; add more text or reduce --block-size.")
     train_data, val_data = all_tokens[:split], all_tokens[split:]
-    config = BrainXConfig(block_size=args.block_size, d_model=args.d_model,
-                          n_heads=args.heads, n_layers=args.layers)
+    config = BrainXConfig(
+        vocab_size=tokenizer.vocab_size if tokenizer is not None else ByteTokenizer.vocab_size,
+        block_size=args.block_size,
+        d_model=args.d_model,
+        n_heads=args.heads,
+        n_layers=args.layers,
+        eos_token_id=tokenizer.eos_id if tokenizer is not None else ByteTokenizer.eos_id,
+    )
     model = BrainXLanguageModel(config).to(device)
     param_count = sum(p.numel() for p in model.parameters())
     print(f"Parameters: {param_count:,} | corpus tokens: {len(all_tokens):,}")
@@ -114,10 +155,18 @@ def main():
                                     args.block_size, device)
             print(f"step {step:>7}/{args.steps} | train {metrics['train']:.4f} "
                   f"| val {metrics['val']:.4f} | elapsed {time.time()-started:.1f}s")
-            torch.save({"model": model.state_dict(), "config": config.to_dict(),
-                        "step": step, "train_loss": metrics["train"],
-                        "val_loss": metrics["val"], "seed": args.seed,
-                        "source": "random_initialization"}, args.out)
+            checkpoint = {
+                "model": model.state_dict(),
+                "config": config.to_dict(),
+                "step": step,
+                "train_loss": metrics["train"],
+                "val_loss": metrics["val"],
+                "seed": args.seed,
+                "source": "random_initialization",
+                "tokenizer_type": tokenizer_type,
+                "tokenizer_file": tokenizer_path.name if tokenizer_type == "bpe" else None,
+            }
+            torch.save(checkpoint, args.out)
     print(f"Saved trained-from-scratch checkpoint: {args.out}")
 
 
