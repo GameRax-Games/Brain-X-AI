@@ -1,4 +1,7 @@
-"""Live smoke test for the deployed Brain-X Agent Alpha Worker."""
+"""Live smoke test for the deployed Brain-X Agent Alpha Worker.
+
+Only public readiness and unauthenticated access controls are checked here.
+"""
 import json
 import os
 import urllib.error
