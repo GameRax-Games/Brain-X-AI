@@ -1,20 +1,15 @@
-# Brain-X: training our own models
+# Brain-X: train our own models
 
-This repository contains original model code initialized with random weights.
-It does not load a downloaded language model, external tokenizer vocabulary,
-pretrained video model, or hosted LLM/video API for model inference.
+This repository contains original model code initialized with random weights. It does not load a downloaded language model, external pretrained tokenizer vocabulary, pretrained video model, or hosted LLM/video API for model inference.
 
-## What is included
+## Language model components
 
-- brainx/tokenizer.py: UTF-8 byte tokenizer created for this project.
-- brainx/model.py: decoder-only Transformer with RMSNorm, causal attention,
-  SwiGLU blocks, tied token embeddings, and random initialization.
-- brainx/train.py: next-token training loop, validation loss, checkpointing.
-- brainx/chat.py: local inference from a trained Brain-X checkpoint.
-- brainx/video_model.py: experimental text-conditioned 3D diffusion denoiser.
-- brainx/train_video.py: prompt/video-pair diffusion training from random weights.
-- brainx/generate_video.py: creates a short, low-resolution clip from a trained
-  Brain-X video checkpoint.
+- brainx/model.py: decoder-only Transformer with RMSNorm, causal attention, SwiGLU blocks, tied embeddings, and configurable vocabulary size.
+- brainx/bpe_tokenizer.py: byte-level BPE tokenizer whose merges/vocabulary are learned from the supplied text files. It has a complete byte alphabet, so unseen scripts and UTF-8 text can still be represented.
+- brainx/tokenizer.py: legacy UTF-8 byte tokenizer for backwards compatibility and small smoke tests.
+- brainx/train.py: next-token training from random model weights; BPE tokenizer training is the default.
+- brainx/chat.py: local inference that reloads the exact tokenizer saved alongside a BPE checkpoint.
+- brainx/sft.py: instruction fine-tuning using the checkpoint's matching tokenizer.
 
 ## Train the language model
 
@@ -22,10 +17,26 @@ Use Python 3.11+ and install dependencies:
 
     python -m pip install -r requirements.txt
 
-Add licensed UTF-8 text files under data/text/, then run:
+Place licensed UTF-8 text files under data/text/ (subfolders are allowed), then run:
 
-    python -m brainx.train --data-dir data/text --steps 10000 --batch-size 16
-    python -m brainx.chat --checkpoint checkpoints/brainx-small.pt
+    python -m brainx.train --data-dir data/text --steps 10000 --batch-size 8
+
+By default, the trainer:
+1. Finds non-empty .txt files under the data directory.
+2. Learns a byte-level BPE vocabulary from those files, starting with a byte alphabet and no pretrained merges.
+3. Saves the tokenizer beside the checkpoint as brainx-small.tokenizer.json.
+4. Tokenizes the text and trains the Transformer from randomly initialized weights.
+5. Saves the model checkpoint and tokenizer metadata.
+
+Keep the .pt checkpoint and its .tokenizer.json sidecar together. To reuse an already trained tokenizer (for example, when continuing training on a larger corpus), use:
+
+    python -m brainx.train --data-dir data/text --reuse-tokenizer --steps 10000
+
+For a small smoke test, the byte tokenizer can be explicitly selected:
+
+    python -m brainx.train --data-dir data/text --tokenizer-type byte --steps 3 --batch-size 2 --block-size 64 --d-model 64 --layers 2 --heads 2
+
+The trainer's 4,096-token floor is only a code smoke-test guard. It is not enough to learn general language ability. Meaningful language modelling needs a much larger, varied corpus, held-out validation data, and extensive evaluation. Byte-level BPE makes multilingual text more token-efficient than one token per UTF-8 byte, but it does not itself teach the model any language.
 
 ## Instruction fine-tuning
 
@@ -33,29 +44,16 @@ After training the base model, prepare licensed prompt/answer pairs in data/inst
 
     python -m brainx.sft --base-checkpoint checkpoints/brainx-small.pt --data data/instructions/train.jsonl
 
-The fine-tuned checkpoint is saved to checkpoints/brainx-instruct.pt.
+The fine-tuned checkpoint is saved to checkpoints/brainx-instruct.pt. Keep the tokenizer sidecar with the fine-tuned checkpoint; the SFT script copies it when needed.
 
-For meaningful results, use a GPU and a large, varied corpus. The default model
-is a research-scale starter, not a ChatGPT replacement. A tiny corpus can make
-the model memorize text without learning general language ability.
+## Experimental video model
 
-## Train the experimental video model
+The video model is a separate prototype using a tiny text-conditioned 3D diffusion denoiser. It currently targets 8-frame, 32x32 RGB clips and is not a high-quality video generator. It needs its own licensed paired video/prompt dataset and CUDA training.
 
-Create data/video/manifest.jsonl using the format in data/video/README.md,
-then install the video dependencies and run:
+## Data rights and privacy
 
-    python -m brainx.train_video --manifest data/video/manifest.jsonl --steps 20000
-    python -m brainx.generate_video --checkpoint checkpoints/brainx-video.pt --prompt 'A red kite flying over a field.'
+Use only text that you wrote, that is public domain, or that you are licensed or explicitly permitted to use for model training. Check each dataset's terms; a page being publicly viewable does not automatically grant training rights. Do not include private messages, personal information, or other people's private conversations.
 
-The current video architecture is deliberately tiny: 8 frames, 32x32 RGB,
-text-conditioned 3D diffusion. It is a research demonstration, not a
-high-quality video generator. Training exits early without CUDA.
+## Honest capability status
 
-## Important honesty about model quality
-
-The architecture and training code are original to this repository, and
-weights begin from random initialization. No trained Brain-X checkpoint is
-included yet. The connected runtime checked for this project has CPU-only
-PyTorch and no CUDA GPU. No model training or video generation has completed
-in that runtime. High-quality text and video models require much larger
-datasets, substantial GPU compute, evaluation, safety testing, and iteration.
+The architecture and training code are original to this repository, and model weights start from random initialization. No useful trained Brain-X language or video checkpoint is included yet. The first model is a research-scale starter, not a ChatGPT replacement. High-quality multilingual, reasoning, voice, image, and video capabilities require separate model/data pipelines, substantially more compute, careful evaluation, safety testing, and iteration.
