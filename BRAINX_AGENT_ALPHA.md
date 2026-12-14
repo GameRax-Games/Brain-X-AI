@@ -11,6 +11,7 @@ Brain-X Agent Alpha is the first working tool-runtime layer for the Brain-X proj
 - **Text analyzer** — counts words, characters, sentences, and estimates reading time.
 - **Private memory** — saves, lists, and deletes short memories only when the signed-in user explicitly asks. Passwords, API keys, access tokens, private keys, and financial secrets are rejected.
 - **Multi-step plans** — executes 2–5 explicitly supplied read-only tool steps in sequence. It does not invent a plan using an LLM.
+- **File analyzer** — inspects TXT, Markdown, CSV, JSON, Python, JavaScript, TypeScript, HTML, and CSS files up to 100 KB. It does not execute source code or persist uploaded contents.
 
 ## API
 
@@ -56,6 +57,21 @@ Example response:
   "modelReady": false
 }
 ```
+
+### File analyzer
+
+`POST /api/agent/files/analyze`
+
+Example request:
+
+```json
+{
+  "filename": "sales.csv",
+  "content": "month,revenue\nJan,100\nFeb,125"
+}
+```
+
+The analyzer supports plain text/Markdown, CSV shape and row-width checks, JSON syntax/root inspection, and basic source-file statistics. Uploaded code is never executed. File contents are processed in memory for the request and are not written to chat history, the memory table, or object storage. The chat UI's attachment control has the same 100 KB limit.
 
 ### Private memories
 
