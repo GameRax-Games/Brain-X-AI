@@ -35,7 +35,7 @@ def request(path, method="GET", payload=None):
 def main():
     # A Worker deployment can race this workflow after a push. Wait briefly for
     # the health endpoint to report the newly deployed tool set.
-    expected_agent_tools = {"memory_save", "memory_list", "memory_delete", "task_plan"}
+    expected_agent_tools = {"memory_save", "memory_list", "memory_delete", "task_plan", "file_analyze"}
     health = None
     for attempt in range(15):
         status, candidate = request("/api/health")
@@ -74,6 +74,14 @@ def main():
     status, response = request("/api/agent/plan", "POST", {"steps": ["Calculate 2 + 2", "Convert 1 km to m"]})
     assert status == 401, f"Unauthenticated plan should return 401, got {status}: {response}"
     print("PASS: multi-step plan endpoint requires Supabase authentication.")
+
+    status, response = request(
+        "/api/agent/files/analyze",
+        "POST",
+        {"filename": "sample.txt", "content": "hello"}
+    )
+    assert status == 401, f"Unauthenticated file analysis should return 401, got {status}: {response}"
+    print("PASS: file analysis endpoint requires Supabase authentication.")
 
 
 if __name__ == "__main__":
