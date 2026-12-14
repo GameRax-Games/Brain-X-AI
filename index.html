@@ -35,13 +35,13 @@
   <section class="content" id="chatPage">
     <div class="welcome" id="welcome">
       <div class="eyebrow"><span class="pulse"></span> YOUR THINKING PARTNER</div>
-      <div class="model-notice">Brain-X is switching to its own models, trained from random initialization. Chat and video generation will be enabled after the first checkpoints are trained.</div>
+      <div class="model-notice"><b>Brain-X Agent Alpha is online.</b> It can calculate, convert units, check the time, analyze text, and look up English Wikipedia. The original Brain-X language model is still untrained, so open-ended conversation and video generation are not available yet.</div>
       <h1 class="hero">Think bigger.<br><em>Ask anything.</em></h1>
       <p class="sub">A curious, capable AI assistant for learning, solving problems, exploring ideas, and getting things done.</p>
       <div class="features">
-        <button class="feature" data-prompt="Solve this equation step by step: 3x + 7 = 31"><div class="feature-icon">∑</div><div class="feature-copy"><b>Maths & problem solving</b><p>Get clear, step-by-step explanations.</p></div></button>
-        <button class="feature" data-prompt="Explain how photosynthesis works in simple terms, then give me a quick example."><div class="feature-icon">◈</div><div class="feature-copy"><b>Science & learning</b><p>Understand difficult topics simply.</p></div></button>
-        <button class="feature" data-prompt="Help me brainstorm a creative project and turn the best idea into a plan."><div class="feature-icon">✧</div><div class="feature-copy"><b>Ideas & writing</b><p>Explore ideas and make them real.</p></div></button>
+        <button class="feature" data-prompt="Calculate 3 * (7 + 4)"><div class="feature-icon">∑</div><div class="feature-copy"><b>Calculator</b><p>Evaluate arithmetic safely.</p></div></button>
+        <button class="feature" data-prompt="Who is Ada Lovelace?"><div class="feature-icon">◈</div><div class="feature-copy"><b>Wikipedia lookup</b><p>Find a short, sourced article extract.</p></div></button>
+        <button class="feature" data-prompt="Convert 5 km to miles"><div class="feature-icon">⇄</div><div class="feature-copy"><b>Unit converter</b><p>Convert length, mass, and temperature.</p></div></button>
       </div>
     </div>
     <div class="messages hidden" id="messages"></div>
@@ -101,7 +101,7 @@
     }
     row.append(badge,bubble);el("messages").append(row);el("messages").scrollTop=el("messages").scrollHeight;return row;
   }
-  function setBusy(value){busy=value;el("send").disabled=value;el("prompt").disabled=value;el("send").textContent=value?"Thinking…":"Send ↑";}
+  function setBusy(value){busy=value;el("send").disabled=value;el("prompt").disabled=value;el("send").textContent=value?"Working…":"Send ↑";}
   function setPage(name){
     const isVideo=name==="video";el("chatPage").classList.toggle("hidden",isVideo);el("videoPage").classList.toggle("hidden",!isVideo);el("composerWrap").classList.toggle("hidden",isVideo);
     el("pageTitle").firstChild.textContent=isVideo?"Video Studio":"AI Chat";el("pageSubtitle").textContent=isVideo?"Create a short video from a text prompt.":"A thoughtful assistant for the questions that matter.";
@@ -216,7 +216,7 @@
   document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>sendMessage(b.getAttribute("data-prompt")));
   client.auth.getSession().then(({data})=>{session=data.session;user=data.session?.user||null;updateUser();if(session)loadHistory();});
   client.auth.onAuthStateChange((_event,newSession)=>{session=newSession;user=newSession?.user||null;updateUser();if(session)loadHistory();});
-  fetch("/api/health").then(r=>r.json()).then(d=>{el("aiStatus").textContent=d.textModelReady===true?"● Brain-X model online":"● Own model training needed";}).catch(()=>{el("aiStatus").textContent="● Checking Brain-X";});
+  fetch("/api/health").then(r=>r.json()).then(d=>{el("aiStatus").textContent=d.textModelReady===true?"● Brain-X model online":d.agentRuntimeReady===true?"● Agent tools online":"● Own model training needed";}).catch(()=>{el("aiStatus").textContent="● Checking Brain-X";});
 })();
 </script>
 </body></html>
