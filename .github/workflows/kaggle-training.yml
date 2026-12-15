@@ -13,6 +13,10 @@ on:
           - logs
           - outputs
         default: run
+      kaggle_username:
+        description: "Kaggle account username (not email)"
+        required: true
+        type: string
       kernel_slug:
         description: "Private Kaggle notebook slug"
         required: true
@@ -39,13 +43,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install official Kaggle CLI and identity helper
-        run: python -m pip install --upgrade kaggle kagglehub
+      - name: Install official Kaggle CLI
+        run: python -m pip install --upgrade kaggle
 
-      - name: Validate Kaggle token and detect account username
+      - name: Validate Kaggle token and inputs
         id: kaggle-auth
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
           KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
         run: |
           set -euo pipefail
@@ -53,22 +58,21 @@ jobs:
             echo "::error::Missing repository secret KAGGLE_API_TOKEN. Add it under Settings > Secrets and variables > Actions."
             exit 1
           fi
+          if ! [[ "$KAGGLE_USERNAME_INPUT" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Kaggle username format is invalid. Enter the username from your Kaggle profile URL, not your email."
+            exit 1
+          fi
           if ! [[ "$KERNEL_SLUG_INPUT" =~ ^[a-z0-9-]+$ ]]; then
             echo "::error::Kernel slug must use lowercase letters, digits, and hyphens only."
             exit 1
           fi
-          python - <<'PY'
-          import os
-          import re
-          from kagglehub.auth import whoami
-
-          username = whoami(verbose=False)["username"]
-          if not re.fullmatch(r"[A-Za-z0-9_-]+", username):
-              raise SystemExit("Kaggle returned an unexpected account username format.")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"username={username}\n")
-          print("Kaggle credentials validated; account username detected.")
-          PY
+          # This authenticated request checks the token without printing it.
+          if ! kaggle kernels list --mine --page-size 1 --csv >/dev/null; then
+            echo "::error::Kaggle could not authenticate with KAGGLE_API_TOKEN. Check that the secret contains the current API token from Kaggle Settings > API."
+            exit 1
+          fi
+          echo "username=$KAGGLE_USERNAME_INPUT" >> "$GITHUB_OUTPUT"
+          echo "Kaggle API token validated; username and notebook slug accepted."
 
       - name: Run Kaggle notebook on T4 GPU
         if: inputs.action == 'run'
