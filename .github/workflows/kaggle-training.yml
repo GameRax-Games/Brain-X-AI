@@ -113,7 +113,7 @@ jobs:
         if: inputs.action == 'status'
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KAGGLE_USERNAME_INPUT: ${{ steps.kaggle-auth.outputs.username }}
           KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
         run: |
           set -euo pipefail
@@ -123,7 +123,7 @@ jobs:
         if: inputs.action == 'logs'
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KAGGLE_USERNAME_INPUT: ${{ steps.kaggle-auth.outputs.username }}
           KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
         run: |
           set -euo pipefail
@@ -133,7 +133,7 @@ jobs:
         if: inputs.action == 'outputs'
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KAGGLE_USERNAME_INPUT: ${{ steps.kaggle-auth.outputs.username }}
           KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
         run: |
           set -euo pipefail
