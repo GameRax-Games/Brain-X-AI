@@ -1,0 +1,147 @@
+name: Brain-X Kaggle GPU training
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Kaggle operation"
+        required: true
+        type: choice
+        options:
+          - run
+          - status
+          - logs
+          - outputs
+        default: run
+      kaggle_username:
+        description: "Kaggle account username (not email)"
+        required: true
+        type: string
+      kernel_slug:
+        description: "Private Kaggle notebook slug"
+        required: true
+        type: string
+        default: brainx-english-training
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brainx-kaggle-training
+  cancel-in-progress: false
+
+jobs:
+  kaggle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out Brain-X
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install official Kaggle CLI
+        run: python -m pip install --upgrade kaggle
+
+      - name: Validate inputs and Kaggle secret
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KAGGLE_API_TOKEN:-}" ]; then
+            echo "::error::Missing repository secret KAGGLE_API_TOKEN. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if ! [[ "$KAGGLE_USERNAME_INPUT" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Kaggle username contains unsupported characters."
+            exit 1
+          fi
+          if ! [[ "$KERNEL_SLUG_INPUT" =~ ^[a-z0-9-]+$ ]]; then
+            echo "::error::Kernel slug must use lowercase letters, digits, and hyphens only."
+            exit 1
+          fi
+          echo "Kaggle secret is present. Its value will not be printed."
+
+      - name: Run Kaggle notebook on T4 GPU
+        if: inputs.action == 'run'
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
+        run: |
+          set -euo pipefail
+          mkdir -p kaggle/brainx-english
+          cp notebooks/brainx_train_kaggle.ipynb kaggle/brainx-english/brainx_train_kaggle.ipynb
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          username = os.environ["KAGGLE_USERNAME_INPUT"]
+          slug = os.environ["KERNEL_SLUG_INPUT"]
+          metadata = {
+              "id": f"{username}/{slug}",
+              "title": "BrainX English Training" if slug == "brainx-english-training" else slug.replace("-", " ").title(),
+              "code_file": "brainx_train_kaggle.ipynb",
+              "language": "python",
+              "kernel_type": "notebook",
+              "is_private": True,
+              "enable_gpu": True,
+              "enable_internet": True,
+              "machine_shape": "NvidiaTeslaT4",
+              "dataset_sources": [],
+              "competition_sources": [],
+              "kernel_sources": [],
+              "model_sources": []
+          }
+          Path("kaggle/brainx-english/kernel-metadata.json").write_text(
+              json.dumps(metadata, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          PY
+          kaggle kernels push -p kaggle/brainx-english --accelerator NvidiaTeslaT4
+
+      - name: Check Kaggle notebook status
+        if: inputs.action == 'status'
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
+        run: |
+          set -euo pipefail
+          kaggle kernels status "${KAGGLE_USERNAME_INPUT}/${KERNEL_SLUG_INPUT}"
+
+      - name: Read Kaggle notebook logs
+        if: inputs.action == 'logs'
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
+        run: |
+          set -euo pipefail
+          kaggle kernels logs "${KAGGLE_USERNAME_INPUT}/${KERNEL_SLUG_INPUT}"
+
+      - name: Download Kaggle notebook outputs
+        if: inputs.action == 'outputs'
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USERNAME_INPUT: ${{ inputs.kaggle_username }}
+          KERNEL_SLUG_INPUT: ${{ inputs.kernel_slug }}
+        run: |
+          set -euo pipefail
+          mkdir -p kaggle-output
+          kaggle kernels output "${KAGGLE_USERNAME_INPUT}/${KERNEL_SLUG_INPUT}" --path kaggle-output
+
+      - name: Upload Kaggle outputs as a GitHub Actions artifact
+        if: always() && inputs.action == 'outputs'
+        uses: actions/upload-artifact@v4
+        with:
+          name: brainx-kaggle-outputs
+          path: kaggle-output/
+          if-no-files-found: warn
+          retention-days: 7
