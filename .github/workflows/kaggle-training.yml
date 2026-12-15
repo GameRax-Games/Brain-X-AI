@@ -66,9 +66,32 @@ jobs:
             echo "::error::Kernel slug must use lowercase letters, digits, and hyphens only."
             exit 1
           fi
-          # This authenticated request checks the token without printing it.
-          if ! kaggle kernels list --mine --page-size 1 --csv >/dev/null; then
-            echo "::error::Kaggle could not authenticate with KAGGLE_API_TOKEN. Check that the secret contains the current API token from Kaggle Settings > API."
+          # Current Kaggle access tokens use the KGAT_ token format.
+          # Do not print the token or its value in logs.
+          if [[ "$KAGGLE_API_TOKEN" != KGAT_* ]]; then
+            echo "::error::KAGGLE_API_TOKEN does not look like a current Kaggle access token. In Kaggle Settings > API, use Generate New Token; do not use Create Legacy API Key."
+            exit 1
+          fi
+
+          # Capture the CLI response so authentication failures can be diagnosed.
+          set +e
+          kaggle kernels list --mine --page-size 1 --csv > "$RUNNER_TEMP/kaggle-auth-check.log" 2>&1
+          auth_exit_code=$?
+          set -e
+          if [ "$auth_exit_code" -ne 0 ]; then
+            python - "$RUNNER_TEMP/kaggle-auth-check.log" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          output = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          token = os.environ.get("KAGGLE_API_TOKEN", "")
+          if token:
+              output = output.replace(token, "[REDACTED]")
+          print("Kaggle CLI diagnostic (credential values redacted):")
+          print(output[-5000:])
+          PY
+            echo "::error::Kaggle token validation failed. Read the redacted CLI diagnostic above."
             exit 1
           fi
           echo "username=$KAGGLE_USERNAME_INPUT" >> "$GITHUB_OUTPUT"
