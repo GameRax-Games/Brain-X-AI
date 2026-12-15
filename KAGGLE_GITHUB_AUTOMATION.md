@@ -32,7 +32,7 @@ The repository is public, so the workflow is deliberately restricted to manual `
    - `status`: check the latest run status.
    - `logs`: read the latest run logs.
    - `outputs`: download the output files as a GitHub Actions artifact.
-5. Enter the Kaggle account username (not email). The default notebook slug is `brainx-english-training`.
+5. Keep the default notebook slug `brainx-english-training`. The workflow validates the token and automatically detects the associated Kaggle username, so the username does not need to be entered.
 
 No token is entered into the workflow form. The workflow reads the encrypted `KAGGLE_API_TOKEN` secret without printing it.
 
