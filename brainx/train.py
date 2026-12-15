@@ -58,7 +58,7 @@ def estimate_loss(model, train_data, val_data, batch_size, block_size, device, b
         losses = []
         for _ in range(batches):
             x, y = get_batch(data, batch_size, block_size, device)
-            _, loss = model(x, y)
+            _, loss = training_model(x, y)
             losses.append(float(loss))
         result[name] = sum(losses) / len(losses)
     model.train()
@@ -175,9 +175,27 @@ def main():
     )
 
     model = BrainXLanguageModel(config).to(device)
+    training_model = model
+    if device.type == "cuda" and torch.cuda.device_count() > 1:
+        gpu_ids = list(range(torch.cuda.device_count()))
+        training_model = torch.nn.DataParallel(
+            model,
+            device_ids=gpu_ids,
+            output_device=gpu_ids[0],
+        )
+        print(
+            "Multi-GPU training enabled with DataParallel on "
+            f"{len(gpu_ids)} GPUs: "
+            + ", ".join(torch.cuda.get_device_name(i) for i in gpu_ids)
+        )
+    else:
+        print("Training on one GPU; only one CUDA device is visible.")
+
     param_count = sum(p.numel() for p in model.parameters())
     print(f"Parameters: {param_count:,} | corpus tokens: {len(all_tokens):,}")
 
+    # Keep the optimizer and checkpoint attached to the unwrapped model so
+    # checkpoints remain loadable by brainx.chat and future resume runs.
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.1)
     scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
     start_step = 0
@@ -215,7 +233,7 @@ def main():
         optimizer.zero_grad(set_to_none=True)
         with torch.autocast(device_type=device.type, dtype=torch.float16,
                             enabled=(device.type == "cuda")):
-            _, loss = model(x, y)
+            _, loss = training_model(x, y)
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
         clip_grad_norm_(model.parameters(), 1.0)
@@ -223,7 +241,7 @@ def main():
         scaler.update()
 
         if step == start_step + 1 or step % args.eval_every == 0 or step == final_step:
-            metrics = estimate_loss(model, train_data, val_data, args.batch_size,
+            metrics = estimate_loss(training_model, train_data, val_data, args.batch_size,
                                     args.block_size, device)
             elapsed = time.time() - started
             print(f"step {step:>7}/{final_step} | train {metrics['train']:.4f} "
