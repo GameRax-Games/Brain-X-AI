@@ -37,6 +37,10 @@ def main() -> None:
     assert "\n  push:" not in workflow, "Do not expose the Kaggle secret to push-triggered code."
     assert "\n  pull_request:" not in workflow, "Do not expose the Kaggle secret to PR code."
     assert "secrets.KAGGLE_API_TOKEN" in workflow
+    assert "from kagglehub.auth import whoami" in workflow
+    assert "inputs.kaggle_username" not in workflow
+    assert workflow.count("steps.kaggle-auth.outputs.username") == 4
+    assert 'output.write(f"username={username}\\n")' in workflow
     assert "kaggle kernels push" in workflow
     assert "kaggle kernels status" in workflow
     assert "kaggle kernels logs" in workflow
