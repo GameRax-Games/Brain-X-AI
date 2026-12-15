@@ -66,7 +66,7 @@ jobs:
           if not re.fullmatch(r"[A-Za-z0-9_-]+", username):
               raise SystemExit("Kaggle returned an unexpected account username format.")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"username={username}\\n")
+              output.write(f"username={username}\n")
           print("Kaggle credentials validated; account username detected.")
           PY
 
