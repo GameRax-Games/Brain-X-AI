@@ -58,7 +58,7 @@ def estimate_loss(model, train_data, val_data, batch_size, block_size, device, b
         losses = []
         for _ in range(batches):
             x, y = get_batch(data, batch_size, block_size, device)
-            _, loss = training_model(x, y)
+            _, loss = model(x, y)
             losses.append(float(loss))
         result[name] = sum(losses) / len(losses)
     model.train()
