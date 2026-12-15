@@ -60,6 +60,16 @@ For a quick CPU code check, use a tiny dataset and explicitly select the byte to
 
 Meaningful language capability requires a large, diverse, high-quality corpus and substantial GPU compute. A 1,000-step T4 pilot is only an early experiment, not a capable general-purpose assistant.
 
+## Kaggle GPU training (browser-only)
+
+The repository now includes a Kaggle notebook and a manual GitHub Actions workflow. No PC installation is required.
+
+- [Kaggle training notebook](notebooks/brainx_train_kaggle.ipynb)
+- [Secure GitHub Actions setup](KAGGLE_GITHUB_AUTOMATION.md)
+- [Workflow file](.github/workflows/kaggle-training.yml)
+
+The Kaggle API token must be stored only as the GitHub Actions repository secret `KAGGLE_API_TOKEN`. Never commit it to files or paste it into chat. The workflow is manually triggered only and requests Kaggle's Tesla T4 accelerator subject to the account's free quota and availability. The Kaggle account holder should add the secret and approve any run.
+
 ## Instruction fine-tuning
 
 After training the base model, prepare licensed prompt/answer pairs in data/instructions/train.jsonl and run:
